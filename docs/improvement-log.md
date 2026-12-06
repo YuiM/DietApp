@@ -1,5 +1,17 @@
 # 改善ログ（新しい順）
 
+## 2026-12-07（2回目）
+- セキュリティ: SAST 0件（前回の #1 は #8 で解消）/ DAST 本番 合格 / Dependabot PR 0件・alert 0件 / audit 0件 / API キー混入なし
+- CI/CD: main 直近 run すべて成功。ワークフロー変更なし。提案（継続）: macOS ランナーで iOS シミュレータービルドを CI 化
+- シミュレーター: P4 バーコード ○（ボタンでカード＋写真ピッカーが出る。前回の×はタップのずれ）/ P1 ヒント短縮を表示で確認 ○
+  - キーボード表示時の重なり ×→○（Keyboard プラグイン導入後、見出しがずれないことを確認）/ P2 は E2E で ○ / P3 未検証（Personal Team）
+- 対応: 1810257（@capacitor/keyboard resize:native、iOS 背景色、P2 の E2E 追加）
+- 次回候補:
+  - Keyboard 導入でキーボード上の「^ v ✓」バーが消えた。数値入力（体重・kcal）でキーボードを閉じにくくないか確認
+  - 起動直後の背景色の変化をシミュレーターで目視確認（今回は未撮影）。ダークモードでは背景が明るいまま
+  - バーコードを開くと写真ピッカーが自動で出て、手入力欄を隠す（手入力派には一手間）
+  - P5 の文字サイズ最大（Dynamic Type）での表示確認
+
 ## 2026-12-07
 - セキュリティ: SAST 1件（High: js/xss-through-dom, MealView 写真プレビュー）/ DAST 本番 合格 / Dependabot PR 0件・alert 0件 / audit 0件。`sk-ant` はプレースホルダーのみ、CSP は本番ビルドに注入済み
 - CI/CD: main 直近 run すべて成功（CI 約3分）。権限最小・SHA 固定・pull_request_target なし。提案: macOS ランナーで iOS シミュレータービルドを CI 化
