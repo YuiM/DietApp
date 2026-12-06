@@ -204,3 +204,10 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .share-box .toggle input { margin-top: 0; min-height: 0; }
 .share-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .share-preview { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--bg); font: inherit; font-size: 0.85rem; line-height: 1.6; white-space: pre-wrap; }
+.head-btns { display: flex; gap: 6px; }
+.barcode-card .form { margin-bottom: 12px; }
+.barcode-actions { display: flex; flex-direction: column; gap: 8px; }
+.barcode-actions > button { width: 100%; }
+.code-form { display: flex; gap: 8px; }
+.code-form input { flex: 1; min-width: 0; }
+.code-form button { flex: none; }

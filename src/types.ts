@@ -77,3 +77,16 @@ export interface ReminderSettings {
   weight: ReminderItem
   meal: ReminderItem
 }
+
+/** バーコードで登録した商品（自分専用の商品DB。キーはJANコード） */
+export interface SavedProduct {
+  code: string
+  name: string
+  /** 前回記録したカロリー（次回の初期値） */
+  kcal: number
+  servingKcal?: number
+  servingLabel?: string
+  kcal100g?: number
+  packageG?: number
+  updatedAt: string
+}

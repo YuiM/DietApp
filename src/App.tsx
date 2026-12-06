@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalStorage } from './storage'
-import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, ReminderSettings, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, ReminderSettings, SavedProduct, WeightEntry } from './types'
 import { HEALTH_AUTH_VERSION, requestHealthAccess, saveWeightToHealth, syncHealth } from './health'
 import type { BackupData } from './backup'
 import Dashboard from './components/Dashboard'
@@ -36,6 +36,7 @@ export default function App() {
   })
   const [presets, setPresets] = useLocalStorage<MealPreset[]>('diet.presets', [])
   const [apiKey, setApiKey] = useLocalStorage<string>('diet.apiKey', '')
+  const [products, setProducts] = useLocalStorage<Record<string, SavedProduct>>('diet.products', {})
   const [reminders, setReminders] = useLocalStorage<ReminderSettings>('diet.reminders', {
     weight: { enabled: false, time: '07:30' },
     meal: { enabled: false, time: '20:00' },
@@ -99,6 +100,7 @@ export default function App() {
     setActivity({})
     setHealth({ enabled: false, useActiveEnergy: true })
     setPresets([])
+    setProducts({})
     setApiKey('')
     const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
     setReminders(off)
@@ -113,6 +115,7 @@ export default function App() {
     setExercises(b.exercises)
     setActivity(b.activity)
     if (b.presets) setPresets(b.presets)
+    if (b.products) setProducts(b.products)
   }
 
   let content
@@ -152,7 +155,7 @@ export default function App() {
       />
     )
   } else if (tab === 'meal') {
-    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} apiKey={apiKey} onNeedKey={() => setTab('settings')} />
+    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} apiKey={apiKey} onNeedKey={() => setTab('settings')} products={products} setProducts={setProducts} />
   } else if (tab === 'exercise') {
     content = (
       <ExerciseView
@@ -193,7 +196,7 @@ export default function App() {
             <ReminderSection settings={reminders} setSettings={setReminders} />
             <AiSection apiKey={apiKey} setApiKey={setApiKey} />
             <DataSection
-              data={{ profile, weights, meals, exercises, activity, presets }}
+              data={{ profile, weights, meals, exercises, activity, presets, products }}
               onImport={importBackup}
               onReset={resetAll}
             />

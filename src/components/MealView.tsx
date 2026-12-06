@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import type { MealEntry, MealPreset, MealType } from '../types'
+import type { MealEntry, MealPreset, MealType, SavedProduct } from '../types'
 import { newId, today } from '../storage'
 import DateNav from './DateNav'
 import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
+import BarcodeCard from './BarcodeCard'
 
 const mealTypes: { id: MealType; label: string }[] = [
   { id: 'breakfast', label: '朝食' },
@@ -27,11 +28,13 @@ interface Props {
   setPresets: (fn: (prev: MealPreset[]) => MealPreset[]) => void
   apiKey: string
   onNeedKey: () => void
+  products: Record<string, SavedProduct>
+  setProducts: (fn: (prev: Record<string, SavedProduct>) => Record<string, SavedProduct>) => void
 }
 
 const presetKcal = (p: MealPreset) => p.items.reduce((s, i) => s + i.kcal, 0)
 
-export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey }: Props) {
+export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey, products, setProducts }: Props) {
   const [date, setDate] = useState(today())
   const [type, setType] = useState<MealType>(defaultMealType())
   const [name, setName] = useState('')
@@ -42,6 +45,19 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
   const [analyzing, setAnalyzing] = useState(false)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [review, setReview] = useState<{ items: (FoodItem & { use: boolean })[]; note: string } | null>(null)
+  const barcodeRef = useRef<HTMLInputElement>(null)
+  const [barcodeOpen, setBarcodeOpen] = useState(false)
+  const [barcodeFile, setBarcodeFile] = useState<File | null>(null)
+
+  const startBarcode = () => {
+    setBarcodeOpen(true)
+    barcodeRef.current?.click()
+  }
+
+  const closeBarcode = () => {
+    setBarcodeOpen(false)
+    setBarcodeFile(null)
+  }
 
   const closePhoto = () => {
     if (photoUrl) URL.revokeObjectURL(photoUrl)
@@ -133,6 +149,21 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     <>
       <DateNav date={date} onChange={setDate} />
 
+      {barcodeOpen && (
+        <BarcodeCard
+          file={barcodeFile}
+          products={products}
+          setProducts={setProducts}
+          mealLabel={mealTypes.find((t) => t.id === type)!.label}
+          onAdd={(n, k) => {
+            setMeals((prev) => [...prev, { id: newId(), date, type, name: n, kcal: k }])
+            closeBarcode()
+          }}
+          onRetake={() => barcodeRef.current?.click()}
+          onClose={closeBarcode}
+        />
+      )}
+
       {photoUrl && (
         <section className="card photo-review">
           <div className="group-head">
@@ -183,10 +214,29 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
       <form className="card form" onSubmit={submit}>
         <div className="group-head">
           <h2>食事を追加</h2>
-          <button type="button" className="small-btn" onClick={startPhoto} disabled={analyzing}>
-            📷 写真で記録
-          </button>
+          <span className="head-btns">
+            <button type="button" className="small-btn" onClick={startBarcode}>
+              ▥ バーコード
+            </button>
+            <button type="button" className="small-btn" onClick={startPhoto} disabled={analyzing}>
+              📷 写真で記録
+            </button>
+          </span>
         </div>
+        <input
+          ref={barcodeRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) {
+              setBarcodeFile(f)
+              setBarcodeOpen(true)
+            }
+          }}
+        />
         <input
           ref={photoRef}
           type="file"
