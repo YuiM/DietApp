@@ -27,9 +27,9 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>食事の写真を選んでカロリーを分析するために写真ライブラリを使用します。</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>ヘルスケアの体重・歩数・アクティブエネルギーを読み込み、記録とカロリー計算に使います。</string>
+	<string>ヘルスケアの体重・体脂肪率・歩数・アクティブエネルギー・睡眠を読み込み、記録とカロリー計算に使います。</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>このアプリはヘルスケアにデータを書き込みません。</string>
+	<string>設定でオンにした場合のみ、アプリで記録した体重をヘルスケアに書き込みます。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

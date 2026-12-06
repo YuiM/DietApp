@@ -2,7 +2,7 @@ import Foundation
 import Capacitor
 import HealthKit
 
-/// ヘルスケアから体重・歩数・アクティブエネルギーを読み出すローカルプラグイン。
+/// ヘルスケアの体重・体脂肪率・歩数・アクティブエネルギー・睡眠を読み出し、体重を書き込むローカルプラグイン。
 /// JS側からは registerPlugin('HealthKit') で呼び出す。
 @objc(HealthKitPlugin)
 public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -13,6 +13,9 @@ public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestAuthorization", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readWeights", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readDailyActivity", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readBodyFat", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readSleep", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveWeight", returnType: CAPPluginReturnPromise),
     ]
 
     private let store = HKHealthStore()
@@ -22,7 +25,13 @@ public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
             HKQuantityType(.bodyMass),
             HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned),
+            HKQuantityType(.bodyFatPercentage),
+            HKCategoryType(.sleepAnalysis),
         ]
+    }
+
+    private var shareTypes: Set<HKSampleType> {
+        [HKQuantityType(.bodyMass)]
     }
 
     @objc func isAvailable(_ call: CAPPluginCall) {
@@ -34,7 +43,7 @@ public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("この端末ではヘルスケアを利用できません")
             return
         }
-        store.requestAuthorization(toShare: [], read: readTypes) { success, error in
+        store.requestAuthorization(toShare: shareTypes, read: readTypes) { success, error in
             if let error {
                 call.reject(error.localizedDescription)
             } else {
@@ -45,13 +54,23 @@ public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// 期間内の体重サンプル (kg) を古い順に返す
+    /// 期間内の体重サンプル (kg) を古い順に返す（このアプリが書き込んだものは除く）
     @objc func readWeights(_ call: CAPPluginCall) {
+        readSamples(call, type: HKQuantityType(.bodyMass), unit: .gramUnit(with: .kilo), key: "kg")
+    }
+
+    /// 期間内の体脂肪率サンプル (%) を古い順に返す
+    @objc func readBodyFat(_ call: CAPPluginCall) {
+        readSamples(call, type: HKQuantityType(.bodyFatPercentage), unit: .percent(), key: "pct", scale: 100)
+    }
+
+    private func readSamples(_ call: CAPPluginCall, type: HKQuantityType, unit: HKUnit, key: String, scale: Double = 1) {
         guard let (start, end) = range(call) else { return }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let ownBundle = Bundle.main.bundleIdentifier
         let query = HKSampleQuery(
-            sampleType: HKQuantityType(.bodyMass),
+            sampleType: type,
             predicate: predicate,
             limit: HKObjectQueryNoLimit,
             sortDescriptors: [sort]
@@ -60,18 +79,92 @@ public class HealthKitPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject(error.localizedDescription)
                 return
             }
-            let kg = HKUnit.gramUnit(with: .kilo)
-            let items: [[String: Any]] = (samples as? [HKQuantitySample] ?? []).map {
-                [
-                    "date": Self.localDay($0.startDate),
-                    "timestamp": $0.startDate.timeIntervalSince1970 * 1000,
-                    "kg": $0.quantity.doubleValue(for: kg),
-                    "source": $0.sourceRevision.source.name,
-                ]
-            }
+            let items: [[String: Any]] = (samples as? [HKQuantitySample] ?? [])
+                .filter { $0.sourceRevision.source.bundleIdentifier != ownBundle }
+                .map {
+                    [
+                        "date": Self.localDay($0.startDate),
+                        "timestamp": $0.startDate.timeIntervalSince1970 * 1000,
+                        key: $0.quantity.doubleValue(for: unit) * scale,
+                        "source": $0.sourceRevision.source.name,
+                    ]
+                }
             call.resolve(["samples": items])
         }
         store.execute(query)
+    }
+
+    /// 期間内に目覚めた日ごとの睡眠時間（分）。複数デバイスの重複は区間をまとめて数える
+    @objc func readSleep(_ call: CAPPluginCall) {
+        guard let (start, end) = range(call) else { return }
+        // 前日夜からの睡眠を含めるため、開始を12時間前倒しする
+        let predicate = HKQuery.predicateForSamples(withStart: start.addingTimeInterval(-12 * 3600), end: end)
+        let asleep: Set<Int> = [
+            HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue,
+            HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+            HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
+            HKCategoryValueSleepAnalysis.asleepREM.rawValue,
+        ]
+        let query = HKSampleQuery(
+            sampleType: HKCategoryType(.sleepAnalysis),
+            predicate: predicate,
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+        ) { _, samples, error in
+            if let error {
+                call.reject(error.localizedDescription)
+                return
+            }
+            let intervals = (samples as? [HKCategorySample] ?? [])
+                .filter { asleep.contains($0.value) }
+                .map { ($0.startDate, $0.endDate) }
+                .sorted { $0.0 < $1.0 }
+            // 重なる区間をまとめる
+            var merged: [(Date, Date)] = []
+            for iv in intervals {
+                if let last = merged.last, iv.0 <= last.1 {
+                    merged[merged.count - 1].1 = max(last.1, iv.1)
+                } else {
+                    merged.append(iv)
+                }
+            }
+            var minutes: [String: Double] = [:]
+            for (s, e) in merged where e > start && e <= end {
+                minutes[Self.localDay(e), default: 0] += e.timeIntervalSince(s) / 60
+            }
+            let days = minutes.keys.sorted().map { ["date": $0, "sleepMin": Int(minutes[$0]!.rounded())] as [String: Any] }
+            call.resolve(["days": days])
+        }
+        store.execute(query)
+    }
+
+    /// 体重 (kg) をヘルスケアに書き込む。date が今日なら現在時刻、それ以外はその日の正午で記録する
+    @objc func saveWeight(_ call: CAPPluginCall) {
+        guard let day = call.getString("date"), let kg = call.getDouble("kg"),
+              let dayStart = Self.dayFormatter.date(from: day)
+        else {
+            call.reject("date と kg を指定してください")
+            return
+        }
+        let type = HKQuantityType(.bodyMass)
+        guard store.authorizationStatus(for: type) == .sharingAuthorized else {
+            call.reject("ヘルスケアへの書き込みが許可されていません")
+            return
+        }
+        let when = Self.localDay(Date()) == day ? Date() : dayStart.addingTimeInterval(12 * 3600)
+        let sample = HKQuantitySample(
+            type: type,
+            quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: kg),
+            start: when,
+            end: when
+        )
+        store.save(sample) { success, error in
+            if let error {
+                call.reject(error.localizedDescription)
+            } else {
+                call.resolve(["saved": success])
+            }
+        }
     }
 
     /// 期間内の日ごとの歩数とアクティブエネルギー (kcal)

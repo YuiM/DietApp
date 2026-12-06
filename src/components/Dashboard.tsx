@@ -5,6 +5,7 @@ import WeightChart from './WeightChart'
 import { forecast } from '../trend'
 import { weeklyReview } from '../review'
 import WeeklyReview from './WeeklyReview'
+import { formatMinutes } from '../storage'
 
 interface Props {
   profile: Profile
@@ -43,6 +44,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const start = weights[0].weightKg
   const lost = start - currentWeight
   const recent = weights.slice(-30)
+  const latestFat = [...weights].reverse().find((w) => w.bodyFatPct != null)?.bodyFatPct ?? null
   const fc = forecast(weights, profile.targetWeightKg)
   const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target })
 
@@ -62,8 +64,12 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <div><span className="label">摂取</span>{eaten.toLocaleString()}</div>
           <div><span className="label">{fromHealth ? '活動 ❤️' : '運動'}</span>+{burned.toLocaleString()}</div>
         </div>
-        {todayActivity?.steps != null && (
-          <p className="hint center">👟 今日の歩数 {todayActivity.steps.toLocaleString()} 歩</p>
+        {(todayActivity?.steps != null || todayActivity?.sleepMin != null) && (
+          <p className="hint center">
+            {todayActivity?.steps != null && `👟 今日の歩数 ${todayActivity.steps.toLocaleString()} 歩`}
+            {todayActivity?.steps != null && todayActivity?.sleepMin != null && '　'}
+            {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
+          </p>
         )}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
@@ -87,7 +93,11 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <div className="stats">
           <div><span className="label">BMI</span>{b.toFixed(1)}</div>
           <div><span className="label">判定</span>{bmiLabel(b)}</div>
-          <div />
+          {latestFat != null ? (
+            <div><span className="label">体脂肪率</span>{latestFat.toFixed(1)}%</div>
+          ) : (
+            <div />
+          )}
         </div>
         <WeightChart weights={recent} targetWeight={profile.targetWeightKg} height={160} />
         {fc && (

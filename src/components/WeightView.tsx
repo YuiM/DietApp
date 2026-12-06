@@ -9,22 +9,42 @@ interface Props {
   setWeights: (fn: (prev: WeightEntry[]) => WeightEntry[]) => void
   targetWeight: number
   heightCm: number
+  /** 手入力で記録したとき（ヘルスケアへの書き込み用） */
+  onRecorded?: (date: string, kg: number) => void
 }
 
-export default function WeightView({ weights, setWeights, targetWeight, heightCm }: Props) {
+export default function WeightView({ weights, setWeights, targetWeight, heightCm, onRecorded }: Props) {
   const [date, setDate] = useState(today())
   const [value, setValue] = useState('')
+  const [fat, setFat] = useState('')
+  const [waist, setWaist] = useState('')
+  const [showMore, setShowMore] = useState(false)
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const w = parseFloat(value)
     if (!(w > 20 && w < 400)) return
-    // 同じ日付の記録は上書き
-    setWeights((prev) => [
-      ...prev.filter((x) => x.date !== date),
-      { id: newId(), date, weightKg: Math.round(w * 10) / 10 },
-    ])
+    const f = parseFloat(fat)
+    const wc = parseFloat(waist)
+    const kg = Math.round(w * 10) / 10
+    // 同じ日付の記録は上書き（体脂肪率・ウエストは未入力なら前の値を残す）
+    setWeights((prev) => {
+      const old = prev.find((x) => x.date === date)
+      return [
+        ...prev.filter((x) => x.date !== date),
+        {
+          id: newId(),
+          date,
+          weightKg: kg,
+          bodyFatPct: f > 1 && f < 80 ? Math.round(f * 10) / 10 : old?.bodyFatPct,
+          waistCm: wc > 30 && wc < 250 ? Math.round(wc * 10) / 10 : old?.waistCm,
+        },
+      ]
+    })
+    onRecorded?.(date, kg)
     setValue('')
+    setFat('')
+    setWaist('')
   }
 
   const remove = (id: string) => setWeights((prev) => prev.filter((x) => x.id !== id))
@@ -54,6 +74,40 @@ export default function WeightView({ weights, setWeights, targetWeight, heightCm
             />
           </label>
         </div>
+        {showMore ? (
+          <div className="fields">
+            <label>
+              体脂肪率 (%)
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="1"
+                max="80"
+                placeholder="任意"
+                value={fat}
+                onChange={(e) => setFat(e.target.value)}
+              />
+            </label>
+            <label>
+              ウエスト (cm)
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="30"
+                max="250"
+                placeholder="任意"
+                value={waist}
+                onChange={(e) => setWaist(e.target.value)}
+              />
+            </label>
+          </div>
+        ) : (
+          <button type="button" className="link" onClick={() => setShowMore(true)}>
+            ＋ 体脂肪率・ウエストも記録する
+          </button>
+        )}
         <button className="primary full" type="submit">記録する</button>
         <p className="hint">同じ日付の記録は上書きされます</p>
       </form>
@@ -77,6 +131,13 @@ export default function WeightView({ weights, setWeights, targetWeight, heightCm
                     <strong>{w.weightKg.toFixed(1)} kg</strong>
                     {w.source === 'health' && <span className="badge">ヘルスケア</span>}
                     <span className="muted"> BMI {bmi(w.weightKg, heightCm).toFixed(1)}</span>
+                    {(w.bodyFatPct != null || w.waistCm != null) && (
+                      <span className="muted small sub-metrics">
+                        {w.bodyFatPct != null && `体脂肪 ${w.bodyFatPct.toFixed(1)}%`}
+                        {w.bodyFatPct != null && w.waistCm != null && '・'}
+                        {w.waistCm != null && `ウエスト ${w.waistCm.toFixed(1)}cm`}
+                      </span>
+                    )}
                   </span>
                   {diff !== null && (
                     <span className={diff > 0 ? 'up' : diff < 0 ? 'down' : 'muted'}>

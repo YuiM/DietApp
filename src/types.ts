@@ -17,6 +17,10 @@ export interface WeightEntry {
   weightKg: number
   /** 未指定は手入力 */
   source?: 'manual' | 'health'
+  /** 体脂肪率 (%) */
+  bodyFatPct?: number
+  /** ウエスト (cm) */
+  waistCm?: number
 }
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
@@ -42,12 +46,18 @@ export interface DailyActivity {
   date: string
   steps?: number
   activeKcal?: number
+  /** その日の朝に目覚めた睡眠の合計 (分) */
+  sleepMin?: number
 }
 
 export interface HealthSettings {
   enabled: boolean
   /** その日の消費カロリーにヘルスケアのアクティブエネルギーを使う */
   useActiveEnergy: boolean
+  /** アプリで記録した体重をヘルスケアにも書き込む */
+  writeWeights?: boolean
+  /** 許可を求めたデータ種類の版。種類を増やしたら上げて再度許可を求める */
+  authVersion?: number
   lastSync?: string // ISO日時
 }
 

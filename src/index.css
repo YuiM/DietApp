@@ -67,6 +67,7 @@ input, select {
   border-radius: 10px;
   background: var(--bg);
   font-size: 1rem;
+  color: var(--text);
   min-height: 44px;
 }
 input[type='date'] { -webkit-appearance: none; appearance: none; display: block; line-height: 22px; }
@@ -146,6 +147,7 @@ button.full { width: 100%; margin-top: 8px; }
 .toggle { flex-direction: row; align-items: flex-start; gap: 10px; font-size: 0.9rem; color: var(--text); }
 .toggle input { width: 20px; height: 20px; flex: none; margin-top: 2px; accent-color: var(--accent); }
 .toggle small { display: block; }
+.toggle + .toggle { margin-top: 12px; }
 button.link { border: none; background: none; color: var(--muted); text-decoration: underline; padding: 8px 0 0; font-size: 0.8rem; }
 
 .chart .line.raw { stroke-width: 1.2; opacity: 0.45; }
@@ -192,3 +194,4 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .review-list li:last-child { border-bottom: none; }
 .review-list .label { color: var(--muted); }
 .review-list li > span:last-child { text-align: right; font-weight: 600; }
+.sub-metrics { display: block; }

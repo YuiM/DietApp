@@ -44,8 +44,11 @@ const csvCell = (v: string | number) => {
 
 export function exportCsv(weights: WeightEntry[], meals: MealEntry[], exercises: ExerciseEntry[]) {
   const rows: (string | number)[][] = [['種類', '日付', '項目', '値', '単位']]
-  for (const w of [...weights].sort((a, b) => a.date.localeCompare(b.date)))
+  for (const w of [...weights].sort((a, b) => a.date.localeCompare(b.date))) {
     rows.push(['体重', w.date, w.source === 'health' ? 'ヘルスケア' : '手入力', w.weightKg, 'kg'])
+    if (w.bodyFatPct != null) rows.push(['体脂肪率', w.date, '', w.bodyFatPct, '%'])
+    if (w.waistCm != null) rows.push(['ウエスト', w.date, '', w.waistCm, 'cm'])
+  }
   for (const m of meals) rows.push(['食事', m.date, m.name, m.kcal, 'kcal'])
   for (const e of exercises) rows.push(['運動', e.date, `${e.name} (${e.minutes}分)`, e.kcal, 'kcal'])
   // Excelで文字化けしないようBOMを付ける

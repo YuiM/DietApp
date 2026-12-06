@@ -41,3 +41,10 @@ export function addDays(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number)
   return toISODate(new Date(y, m - 1, d + n))
 }
+
+/** 分を「7時間12分」の形に */
+export function formatMinutes(min: number): string {
+  const h = Math.floor(min / 60)
+  const m = Math.round(min % 60)
+  return h > 0 ? `${h}時間${m > 0 ? `${m}分` : ''}` : `${m}分`
+}

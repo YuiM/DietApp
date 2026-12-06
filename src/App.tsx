@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalStorage } from './storage'
 import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, ReminderSettings, WeightEntry } from './types'
-import { requestHealthAccess, syncHealth } from './health'
+import { HEALTH_AUTH_VERSION, requestHealthAccess, saveWeightToHealth, syncHealth } from './health'
 import type { BackupData } from './backup'
 import Dashboard from './components/Dashboard'
 import WeightView from './components/WeightView'
@@ -41,6 +41,7 @@ export default function App() {
     meal: { enabled: false, time: '20:00' },
   })
   const [tab, setTab] = useState<Tab>(profile ? 'home' : 'settings')
+  useEffect(() => { window.scrollTo(0, 0) }, [tab])
   const [syncing, setSyncing] = useState(false)
   const [healthMessage, setHealthMessage] = useState<string | null>(null)
 
@@ -53,12 +54,12 @@ export default function App() {
       setSyncing(true)
       if (!opts.silent) setHealthMessage(null)
       try {
-        if (opts.connect) await requestHealthAccess()
         const { weights: w, activity: a, health: h } = latest.current
+        if (opts.connect || (h.authVersion ?? 1) < HEALTH_AUTH_VERSION) await requestHealthAccess()
         const result = await syncHealth(w, a, opts.connect ? undefined : h.lastSync)
         setWeights(() => result.weights)
         setActivity(() => result.activity)
-        setHealth((prev) => ({ ...prev, enabled: true, lastSync: new Date().toISOString() }))
+        setHealth((prev) => ({ ...prev, enabled: true, authVersion: HEALTH_AUTH_VERSION, lastSync: new Date().toISOString() }))
         if (!opts.silent) {
           setHealthMessage(
             result.importedWeights > 0
@@ -142,6 +143,12 @@ export default function App() {
         setWeights={setWeights}
         targetWeight={profile!.targetWeightKg}
         heightCm={profile!.heightCm}
+        onRecorded={(date, kg) => {
+          if (!health.enabled || !health.writeWeights) return
+          saveWeightToHealth(date, kg).catch((e) =>
+            setHealthMessage(`ヘルスケアに書き込めませんでした: ${(e as Error).message}`),
+          )
+        }}
       />
     )
   } else if (tab === 'meal') {
@@ -175,6 +182,13 @@ export default function App() {
               message={healthMessage}
               onConnect={() => runSync({ connect: true })}
               onSync={() => runSync()}
+              onEnableWrite={async () => {
+                try {
+                  await requestHealthAccess()
+                } catch (e) {
+                  setHealthMessage(`許可を確認できませんでした: ${(e as Error).message}`)
+                }
+              }}
             />
             <ReminderSection settings={reminders} setSettings={setReminders} />
             <AiSection apiKey={apiKey} setApiKey={setApiKey} />

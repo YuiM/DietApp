@@ -1,5 +1,6 @@
 import type { Review } from '../review'
 import { streakBadge } from '../review'
+import { formatMinutes } from '../storage'
 
 function diff(now: number | null, prev: number | null, digits: number, unit: string, lowerIsGood = true) {
   if (now == null || prev == null) return null
@@ -59,6 +60,17 @@ export default function WeeklyReview({ review }: { review: Review }) {
             {diff(w.burned, l.burned, 0, 'kcal', false)}
           </span>
         </li>
+        {w.avgSleepMin != null && (
+          <li>
+            <span className="label">平均睡眠</span>
+            <span>
+              {formatMinutes(w.avgSleepMin)}
+              {l.avgSleepMin != null && (
+                <span className="muted"> （先週 {formatMinutes(l.avgSleepMin)}）</span>
+              )}
+            </span>
+          </li>
+        )}
       </ul>
       {w.topFoods.length > 0 && (
         <p className="hint">

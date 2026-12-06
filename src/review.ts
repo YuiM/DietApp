@@ -8,6 +8,7 @@ export interface WeekStats {
   withinTargetDays: number
   burned: number
   avgWeight: number | null
+  avgSleepMin: number | null
   topFoods: { name: string; count: number }[]
 }
 
@@ -46,6 +47,8 @@ function week(end: string, input: Input): WeekStats {
   const intakes = [...intakeByDay.values()]
   const withinTargetDays = [...intakeByDay].filter(([d, k]) => k <= input.target + burnedOn(d, input)).length
 
+  const sleeps = days.map((d) => input.activity[d]?.sleepMin).filter((m): m is number => m != null && m > 0)
+
   const counts = new Map<string, number>()
   for (const m of meals) counts.set(m.name, (counts.get(m.name) ?? 0) + 1)
 
@@ -55,6 +58,7 @@ function week(end: string, input: Input): WeekStats {
     avgIntake: intakes.length ? Math.round(intakes.reduce((s, k) => s + k, 0) / intakes.length) : null,
     withinTargetDays,
     burned: days.reduce((s, d) => s + burnedOn(d, input), 0),
+    avgSleepMin: sleeps.length ? Math.round(sleeps.reduce((s, m) => s + m, 0) / sleeps.length) : null,
     avgWeight: weights.length ? weights.reduce((s, w) => s + w.weightKg, 0) / weights.length : null,
     topFoods: [...counts]
       .sort((a, b) => b[1] - a[1])

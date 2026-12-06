@@ -9,12 +9,24 @@ interface WeightSample {
   source: string
 }
 
+interface BodyFatSample {
+  date: string
+  timestamp: number
+  pct: number
+}
+
 interface HealthKitPlugin {
   isAvailable(): Promise<{ available: boolean }>
   requestAuthorization(): Promise<{ completed: boolean }>
   readWeights(opts: { startDate: string; endDate: string }): Promise<{ samples: WeightSample[] }>
   readDailyActivity(opts: { startDate: string; endDate: string }): Promise<{ days: DailyActivity[] }>
+  readBodyFat(opts: { startDate: string; endDate: string }): Promise<{ samples: BodyFatSample[] }>
+  readSleep(opts: { startDate: string; endDate: string }): Promise<{ days: { date: string; sleepMin: number }[] }>
+  saveWeight(opts: { date: string; kg: number }): Promise<{ saved: boolean }>
 }
+
+/** 2: 体脂肪率・睡眠の読み取りと体重の書き込みを追加 */
+export const HEALTH_AUTH_VERSION = 2
 
 const HealthKit = registerPlugin<HealthKitPlugin>('HealthKit')
 
@@ -32,6 +44,21 @@ export async function healthAvailable(): Promise<boolean> {
 
 export async function requestHealthAccess(): Promise<void> {
   await HealthKit.requestAuthorization()
+}
+
+/** アプリで記録した体重をヘルスケアに書き込む */
+export async function saveWeightToHealth(date: string, kg: number): Promise<void> {
+  await HealthKit.saveWeight({ date, kg })
+}
+
+/** 日付ごとに最後の測定値を採用 */
+function latestPerDay<T extends { date: string; timestamp: number }>(samples: T[]): Map<string, T> {
+  const map = new Map<string, T>()
+  for (const s of samples) {
+    const prev = map.get(s.date)
+    if (!prev || s.timestamp >= prev.timestamp) map.set(s.date, s)
+  }
+  return map
 }
 
 function daysAgo(n: number): string {
@@ -64,17 +91,14 @@ export async function syncHealth(
     if (iso > startDate) startDate = iso
   }
   const range = { startDate, endDate: today() }
-  const [{ samples }, { days }] = await Promise.all([
+  const [{ samples }, { days }, fat, sleep] = await Promise.all([
     HealthKit.readWeights(range),
     HealthKit.readDailyActivity(range),
+    HealthKit.readBodyFat(range).catch(() => ({ samples: [] as BodyFatSample[] })),
+    HealthKit.readSleep(range).catch(() => ({ days: [] })),
   ])
 
-  // 日付ごとに最後の測定値を採用
-  const latestByDay = new Map<string, WeightSample>()
-  for (const s of samples) {
-    const prev = latestByDay.get(s.date)
-    if (!prev || s.timestamp >= prev.timestamp) latestByDay.set(s.date, s)
-  }
+  const latestByDay = latestPerDay<WeightSample>(samples)
 
   const byDate = new Map(weights.map((w) => [w.date, w]))
   let importedWeights = 0
@@ -83,12 +107,20 @@ export async function syncHealth(
     if (existing && existing.source !== 'health') continue // 手入力を優先
     const kg = Math.round(s.kg * 10) / 10
     if (existing?.weightKg === kg) continue
-    byDate.set(date, { id: existing?.id ?? newId(), date, weightKg: kg, source: 'health' })
+    byDate.set(date, { ...existing, id: existing?.id ?? newId(), date, weightKg: kg, source: 'health' })
     importedWeights++
   }
 
+  // 体脂肪率は、その日の体重記録に未入力なら補う
+  for (const [date, f] of latestPerDay(fat.samples)) {
+    const existing = byDate.get(date)
+    if (!existing || (existing.bodyFatPct != null && existing.source !== 'health')) continue
+    byDate.set(date, { ...existing, bodyFatPct: Math.round(f.pct * 10) / 10 })
+  }
+
   const nextActivity = { ...activity }
-  for (const d of days) nextActivity[d.date] = d
+  for (const d of days) nextActivity[d.date] = { ...nextActivity[d.date], ...d }
+  for (const d of sleep.days) nextActivity[d.date] = { ...nextActivity[d.date], date: d.date, sleepMin: d.sleepMin }
 
   return { weights: [...byDate.values()], activity: nextActivity, importedWeights }
 }
