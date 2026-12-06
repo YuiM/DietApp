@@ -38,9 +38,11 @@ export function exportJson(data: Omit<BackupData, 'app' | 'version' | 'exportedA
   return saveFile(`diet-backup-${today()}.json`, JSON.stringify(backup, null, 2), 'application/json')
 }
 
-const csvCell = (v: string | number) => {
-  const s = String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+/** CSV の1セル。文字列が = + - @ などで始まる場合は表計算ソフトで数式として実行されないよう ' を付ける */
+export const csvCell = (v: string | number) => {
+  let s = String(v)
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export function exportCsv(weights: WeightEntry[], meals: MealEntry[], exercises: ExerciseEntry[]) {
@@ -57,15 +59,148 @@ export function exportCsv(weights: WeightEntry[], meals: MealEntry[], exercises:
   return saveFile(`diet-records-${today()}.csv`, csv, 'text/csv')
 }
 
+const MAX_BACKUP_BYTES = 20 * 1024 * 1024
+const NOT_BACKUP = 'このアプリのバックアップファイルではありません'
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined)
+const numIn = (v: unknown, min: number, max: number): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : undefined
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | undefined =>
+  values.includes(v as T) ? (v as T) : undefined
+/** undefined の項目を取り除く（JSON にない項目を作らない） */
+const compact = <T extends Obj>(o: T): T =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+const list = <T>(v: unknown, parse: (o: Obj) => T | null, max = 100000): T[] =>
+  Array.isArray(v) ? v.slice(0, max).flatMap((o) => (isObj(o) ? (parse(o) ?? []) : [])) : []
+
+function parseProfile(o: unknown): Profile | null {
+  if (!isObj(o)) return null
+  const p = {
+    sex: oneOf(o.sex, ['male', 'female'] as const),
+    age: numIn(o.age, 1, 130),
+    heightCm: numIn(o.heightCm, 50, 300),
+    targetWeightKg: numIn(o.targetWeightKg, 10, 500),
+    activity: oneOf(o.activity, ['low', 'moderate', 'high'] as const),
+    weeklyLossKg: numIn(o.weeklyLossKg, 0, 5),
+  }
+  return Object.values(p).every((v) => v !== undefined) ? (p as Profile) : null
+}
+
+function parseWeight(o: Obj): WeightEntry | null {
+  const id = str(o.id, 100)
+  const weightKg = numIn(o.weightKg, 10, 500)
+  if (!id || !isDate(o.date) || weightKg === undefined) return null
+  return compact({
+    id,
+    date: o.date,
+    weightKg,
+    source: oneOf(o.source, ['manual', 'health'] as const),
+    bodyFatPct: numIn(o.bodyFatPct, 1, 80),
+    waistCm: numIn(o.waistCm, 20, 300),
+  })
+}
+
+function parseMeal(o: Obj): MealEntry | null {
+  const id = str(o.id, 100)
+  const type = oneOf(o.type, ['breakfast', 'lunch', 'dinner', 'snack'] as const)
+  const name = str(o.name)
+  const kcal = numIn(o.kcal, 0, 20000)
+  if (!id || !isDate(o.date) || !type || name === undefined || kcal === undefined) return null
+  return { id, date: o.date, type, name, kcal }
+}
+
+function parseExercise(o: Obj): ExerciseEntry | null {
+  const id = str(o.id, 100)
+  const name = str(o.name)
+  const minutes = numIn(o.minutes, 0, 1440)
+  const kcal = numIn(o.kcal, 0, 20000)
+  if (!id || !isDate(o.date) || name === undefined || minutes === undefined || kcal === undefined) return null
+  return { id, date: o.date, name, minutes, kcal }
+}
+
+function parseActivity(v: unknown): Record<string, DailyActivity> {
+  const out: Record<string, DailyActivity> = {}
+  if (!isObj(v)) return out
+  for (const [key, o] of Object.entries(v)) {
+    if (!isDate(key) || !isObj(o)) continue
+    out[key] = compact({
+      date: key,
+      steps: numIn(o.steps, 0, 200000),
+      activeKcal: numIn(o.activeKcal, 0, 20000),
+      sleepMin: numIn(o.sleepMin, 0, 1440),
+    })
+  }
+  return out
+}
+
+function parsePreset(o: Obj): MealPreset | null {
+  const id = str(o.id, 100)
+  const name = str(o.name)
+  if (!id || name === undefined) return null
+  const items = list(o.items, (i) => {
+    const n = str(i.name)
+    const kcal = numIn(i.kcal, 0, 20000)
+    return n === undefined || kcal === undefined ? null : { name: n, kcal }
+  }, 100)
+  return { id, name, items }
+}
+
+function parseProducts(v: unknown): Record<string, SavedProduct> | undefined {
+  if (!isObj(v)) return undefined
+  const out: Record<string, SavedProduct> = {}
+  for (const [code, o] of Object.entries(v)) {
+    if (!/^\d{8,14}$/.test(code) || !isObj(o)) continue
+    const name = str(o.name)
+    const kcal = numIn(o.kcal, 0, 20000)
+    if (name === undefined || kcal === undefined) continue
+    out[code] = compact({
+      code,
+      name,
+      kcal,
+      servingKcal: numIn(o.servingKcal, 0, 20000),
+      servingLabel: str(o.servingLabel, 100),
+      kcal100g: numIn(o.kcal100g, 0, 2000),
+      packageG: numIn(o.packageG, 0, 100000),
+      updatedAt: str(o.updatedAt, 40) ?? '',
+    })
+  }
+  return out
+}
+
+/**
+ * バックアップを読み込む。ファイルの中身は信用せず、型と範囲を確かめた項目だけを取り出す
+ * （壊れたデータで画面が落ちたり、想定外の項目が保存されたりしないように）
+ */
 export async function readBackup(file: File): Promise<BackupData> {
-  const data = JSON.parse(await file.text())
+  if (file.size > MAX_BACKUP_BYTES) throw new Error('ファイルが大きすぎます')
+  let data: unknown
+  try {
+    data = JSON.parse(await file.text())
+  } catch {
+    throw new Error(NOT_BACKUP)
+  }
   if (
-    data?.app !== 'diet-app' ||
+    !isObj(data) ||
+    data.app !== 'diet-app' ||
     !Array.isArray(data.weights) ||
     !Array.isArray(data.meals) ||
     !Array.isArray(data.exercises)
   ) {
-    throw new Error('このアプリのバックアップファイルではありません')
+    throw new Error(NOT_BACKUP)
   }
-  return { ...data, activity: data.activity ?? {} }
+  return compact({
+    app: 'diet-app' as const,
+    version: 1 as const,
+    exportedAt: str(data.exportedAt, 40) ?? '',
+    profile: parseProfile(data.profile),
+    weights: list(data.weights, parseWeight),
+    meals: list(data.meals, parseMeal),
+    exercises: list(data.exercises, parseExercise),
+    activity: parseActivity(data.activity),
+    presets: Array.isArray(data.presets) ? list(data.presets, parsePreset, 1000) : undefined,
+    products: parseProducts(data.products),
+  })
 }

@@ -1,0 +1,167 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/** 外部への通信はすべて止め、呼ばれた URL を記録する */
+async function blockExternal(page: Page) {
+  const external: string[] = []
+  await page.route(/^https?:\/\/(?!localhost)/, (route) => {
+    external.push(route.request().url())
+    return route.abort()
+  })
+  return external
+}
+
+async function register(page: Page) {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'ようこそ 👋' })).toBeVisible()
+  await page.getByRole('button', { name: '男性' }).click()
+  await page.getByLabel('年齢').fill('35')
+  await page.getByLabel('身長 (cm)').fill('172')
+  await page.getByLabel('目標体重 (kg)').fill('65')
+  await page.getByRole('button', { name: 'はじめる' }).click()
+}
+
+const tab = (page: Page, name: string) => page.locator('.tabbar').getByRole('button', { name })
+
+test.describe('はじめて使う人の流れ', () => {
+  test('プロフィール → 体重 → 食事 → 運動 → ホームの集計', async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+    const external = await blockExternal(page)
+
+    await register(page)
+
+    // 体重を記録
+    await expect(page.getByRole('heading', { name: '体重を記録' })).toBeVisible()
+    await page.getByPlaceholder('例: 65.4').fill('72')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await expect(page.locator('.list')).toContainText('72')
+
+    // 食事: カタカナ検索で候補を選ぶ
+    await tab(page, '食事').click()
+    await page.getByPlaceholder('例: 鮭定食（入力で候補を検索）').fill('さけ')
+    const suggest = page.getByRole('list', { name: '食品の候補' })
+    await expect(suggest).toBeVisible()
+    await suggest.getByRole('button').first().click()
+    await expect(page.getByPlaceholder('例: 650')).not.toHaveValue('')
+    await page.getByRole('button', { name: '追加する' }).click()
+
+    // 手入力の食事
+    await page.getByPlaceholder('例: 鮭定食（入力で候補を検索）').fill('テスト弁当')
+    await page.getByPlaceholder('例: 650').fill('500')
+    await page.getByRole('button', { name: '追加する' }).click()
+    await expect(page.locator('.list').getByText('テスト弁当')).toBeVisible()
+
+    // 運動
+    await tab(page, '運動').click()
+    await page.getByRole('button', { name: '追加する' }).click()
+
+    // ホーム
+    await tab(page, 'ホーム').click()
+    await expect(page.getByText('今日のカロリー')).toBeVisible()
+    await expect(page.locator('.big-number')).toBeVisible()
+
+    // 再読み込みしても残る
+    await page.reload()
+    await tab(page, '食事').click()
+    await expect(page.locator('.list').getByText('テスト弁当')).toBeVisible()
+
+    expect(errors).toEqual([])
+    expect(external).toEqual([])
+  })
+})
+
+test.describe('LINE 共有', () => {
+  test('体重は選んだときだけ文面に入り、LINE の共有 URL を開く', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('72.3')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await tab(page, 'ホーム').click()
+
+    await page.getByRole('button', { name: '💬 LINEで共有' }).first().click()
+    const preview = page.locator('.share-preview').first()
+    await expect(preview).not.toContainText('72.3')
+    await page.getByLabel('体重を含める').first().check()
+    await expect(preview).toContainText('72.3')
+
+    const popup = page.waitForEvent('popup')
+    await page.getByRole('button', { name: 'LINEで送る' }).first().click()
+    const url = new URL((await popup).url())
+    expect(url.origin + url.pathname).toBe('https://line.me/R/share')
+    expect(url.searchParams.get('text')).toContain('72.3')
+  })
+})
+
+test.describe('バーコード', () => {
+  test('番号を手入力すると Open Food Facts に番号だけ送って候補を出す', async ({ page }) => {
+    const sent: string[] = []
+    await page.route('https://world.openfoodfacts.org/**', (route) => {
+      sent.push(route.request().url())
+      return route.fulfill({
+        json: { status: 1, product: { product_name: 'テストお茶', quantity: '1,000 ml', nutriments: { 'energy-kcal_100g': 0 } } },
+        headers: { 'access-control-allow-origin': '*' },
+      })
+    })
+    await register(page)
+    await tab(page, '食事').click()
+    page.on('filechooser', () => {})
+    await page.getByRole('button', { name: '▥ バーコード' }).click()
+    await page.getByLabel('バーコード番号').fill('abc4901085141434')
+    await expect(page.getByLabel('バーコード番号')).toHaveValue('4901085141434')
+    await page.getByRole('button', { name: '検索' }).click()
+    await expect(page.getByPlaceholder('例: 鮭おにぎり')).toHaveValue('テストお茶')
+    expect(sent).toHaveLength(1)
+    expect(new URL(sent[0]).pathname).toBe('/api/v2/product/4901085141434.json')
+  })
+
+  test('チェックディジットが違う番号は送信しない', async ({ page }) => {
+    const external = await blockExternal(page)
+    await register(page)
+    await tab(page, '食事').click()
+    await page.getByRole('button', { name: '▥ バーコード' }).click()
+    await page.getByLabel('バーコード番号').fill('4901085141435')
+    await page.getByRole('button', { name: '検索' }).click()
+    await expect(page.locator('.barcode-card')).toContainText(/正しくありません|読み取れ|確認/)
+    expect(external).toEqual([])
+  })
+})
+
+test.describe('バックアップ', () => {
+  test('細工されたバックアップでも不正な記録は取り込まず、スクリプトも動かない', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await tab(page, '設定').click()
+    let alerted = false
+    page.on('dialog', (d) => {
+      if (d.type() === 'alert') alerted = true
+      return d.accept()
+    })
+    const backup = {
+      app: 'diet-app',
+      version: 1,
+      profile: { sex: 'female', age: 30, heightCm: 160, targetWeightKg: 50, activity: 'low', weeklyLossKg: 0.5 },
+      weights: [{ id: 'w', date: '2026-12-01', weightKg: 55 }, { id: 'bad', date: 'x', weightKg: 1 }],
+      meals: [{ id: 'm', date: '2026-12-01', type: 'lunch', name: '<img src=x onerror=alert(1)>', kcal: 300 }],
+      exercises: [{ id: 'e', date: '2026-12-01', name: 'x', minutes: 'NaN', kcal: 1 }],
+    }
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: '📂 復元' }).click()
+    await (await chooser).setFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
+    await expect(page.locator('.notice')).toContainText('体重 1件・食事 1件・運動 0件')
+
+    await tab(page, '食事').click()
+    await page.locator('.date-nav input').fill('2026-12-01')
+    await expect(page.locator('.list').getByText('<img src=x onerror=alert(1)>')).toBeVisible()
+    expect(alerted).toBe(false)
+  })
+})
+
+test('本番ビルドに CSP が入っている', async ({ page }) => {
+  await page.goto('/')
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  expect(csp).toContain("default-src 'self'")
+  expect(csp).toContain("object-src 'none'")
+  expect(csp).toContain('https://world.openfoodfacts.org')
+  expect(csp).toContain('https://api.anthropic.com')
+})

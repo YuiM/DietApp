@@ -1,0 +1,20 @@
+# OWASP ZAP baseline のルール設定（id<TAB>IGNORE|WARN|FAIL<TAB>名前）
+# ここにない警告は WARN となり、CI は失敗する（fail_action: true）。
+# 静的サイトを GitHub Pages で公開しているため、HTTP レスポンスヘッダーは設定できない。
+# 代わりに CSP と referrer は <meta> で付けている（vite.config.ts）。以下はヘッダーでしか対応できない、
+# または GitHub Pages / CDN の仕様による項目なので無視する。
+10015	IGNORE	(Re-examine Cache-control Directives: GitHub Pages の CDN 設定)
+10020	IGNORE	(Missing Anti-clickjacking Header: frame-ancestors / X-Frame-Options はヘッダーのみ。ログインや操作対象の情報がないため影響小)
+10021	IGNORE	(X-Content-Type-Options: GitHub Pages では設定不可)
+10035	IGNORE	(HSTS: github.io は HSTS preload 済み。リダイレクト等の応答で検出される)
+10049	IGNORE	(Storable and Cacheable Content: 静的ファイルのため問題なし)
+10050	IGNORE	(Retrieved from Cache: CDN キャッシュ)
+10055	IGNORE	(CSP: frame-ancestors は meta タグでは指定できない)
+10063	IGNORE	(Permissions-Policy: ヘッダーのみ)
+10094	IGNORE	(Base64 Disclosure: バンドルされたライブラリ内の定数)
+10098	IGNORE	(Cross-Domain Misconfiguration: GitHub Pages の ACAO:* 。公開の静的ファイルのみで認証情報はない)
+10109	IGNORE	(Modern Web Application: 情報のみ)
+90004	IGNORE	(COEP/COOP: ヘッダーのみ。SharedArrayBuffer 等は不使用)
+90005	IGNORE	(Sec-Fetch-Dest Header is Missing: スキャナー自身のリクエストに関する情報)
+# CSP がなくなったら失敗させる
+10038	FAIL	(Content Security Policy (CSP) Header Not Set)
