@@ -35,7 +35,7 @@ export default function ExerciseView({ exercises, setExercises, weightKg }: Prop
     setKcalOverride('')
   }
 
-  const remove = (id: string) => setExercises((prev) => prev.filter((x) => x.id !== id))
+  const remove = (id: string) => confirm('この記録を削除しますか？') && setExercises((prev) => prev.filter((x) => x.id !== id))
 
   return (
     <>

@@ -39,7 +39,7 @@ test.describe('はじめて使う人の流れ', () => {
 
     // 食事: カタカナ検索で候補を選ぶ
     await tab(page, '食事').click()
-    await page.getByPlaceholder('例: 鮭定食（入力で候補を検索）').fill('さけ')
+    await page.getByPlaceholder('料理名を入力して検索').fill('さけ')
     const suggest = page.getByRole('list', { name: '食品の候補' })
     await expect(suggest).toBeVisible()
     await suggest.getByRole('button').first().click()
@@ -47,7 +47,7 @@ test.describe('はじめて使う人の流れ', () => {
     await page.getByRole('button', { name: '追加する' }).click()
 
     // 手入力の食事
-    await page.getByPlaceholder('例: 鮭定食（入力で候補を検索）').fill('テスト弁当')
+    await page.getByPlaceholder('料理名を入力して検索').fill('テスト弁当')
     await page.getByPlaceholder('例: 650').fill('500')
     await page.getByRole('button', { name: '追加する' }).click()
     await expect(page.locator('.list').getByText('テスト弁当')).toBeVisible()
@@ -164,4 +164,20 @@ test('本番ビルドに CSP が入っている', async ({ page }) => {
   expect(csp).toContain("object-src 'none'")
   expect(csp).toContain('https://world.openfoodfacts.org')
   expect(csp).toContain('https://api.anthropic.com')
+})
+
+test('記録の削除は確認してから行う（キャンセルなら残る）', async ({ page }) => {
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('72')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+  const row = page.locator('.list li', { hasText: '72' })
+  await expect(row).toHaveCount(1)
+
+  page.once('dialog', (d) => d.dismiss())
+  await row.getByRole('button', { name: '削除' }).click()
+  await expect(row).toHaveCount(1)
+
+  page.once('dialog', (d) => d.accept())
+  await row.getByRole('button', { name: '削除' }).click()
+  await expect(row).toHaveCount(0)
 })
