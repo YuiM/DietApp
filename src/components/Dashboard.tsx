@@ -3,6 +3,8 @@ import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
 import { forecast } from '../trend'
+import { weeklyReview } from '../review'
+import WeeklyReview from './WeeklyReview'
 
 interface Props {
   profile: Profile
@@ -42,6 +44,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const lost = start - currentWeight
   const recent = weights.slice(-30)
   const fc = forecast(weights, profile.targetWeightKg)
+  const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target })
 
   return (
     <>
@@ -106,6 +109,8 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         )}
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
       </section>
+
+      <WeeklyReview review={review} />
     </>
   )
 }

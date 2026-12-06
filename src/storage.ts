@@ -22,7 +22,10 @@ export const newId = () =>
 
 /** ローカル時刻での YYYY-MM-DD */
 export function today(): string {
-  const d = new Date()
+  return toISODate(new Date())
+}
+
+export function toISODate(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${d.getFullYear()}-${m}-${day}`
@@ -31,4 +34,10 @@ export function today(): string {
 export function formatDate(iso: string): string {
   const [, m, d] = iso.split('-')
   return `${Number(m)}/${Number(d)}`
+}
+
+/** YYYY-MM-DD に日数を足す（ローカル日付） */
+export function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return toISODate(new Date(y, m - 1, d + n))
 }

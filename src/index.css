@@ -176,3 +176,19 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .photo-review input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .small { font-size: 0.75rem; }
 .notice.error { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+
+/* 食品検索の候補 */
+.food-suggest { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.food-suggest li + li { border-top: 1px solid var(--border); }
+.food-suggest button { display: flex; width: 100%; gap: 8px; align-items: baseline; text-align: left; border: none; border-radius: 0; background: transparent; padding: 8px 10px; }
+.food-suggest button:active { background: var(--accent-soft); }
+
+/* 振り返り */
+.streak { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 4px 0 8px; }
+.streak-num { font-size: 2.2rem; font-weight: 700; color: var(--accent); }
+.streak-badge { margin-left: 8px; }
+.review-list { list-style: none; margin: 0; padding: 0; }
+.review-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.review-list li:last-child { border-bottom: none; }
+.review-list .label { color: var(--muted); }
+.review-list li > span:last-child { text-align: right; font-weight: 600; }

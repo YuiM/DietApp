@@ -3,6 +3,7 @@ import type { MealEntry, MealPreset, MealType } from '../types'
 import { newId, today } from '../storage'
 import DateNav from './DateNav'
 import type { FoodItem } from '../foodPhoto'
+import { searchFoods } from '../foods'
 
 const mealTypes: { id: MealType; label: string }[] = [
   { id: 'breakfast', label: '朝食' },
@@ -35,6 +36,7 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
   const [type, setType] = useState<MealType>(defaultMealType())
   const [name, setName] = useState('')
   const [kcal, setKcal] = useState('')
+  const [picked, setPicked] = useState<string | null>(null)
   const photoRef = useRef<HTMLInputElement>(null)
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
@@ -88,6 +90,8 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     closePhoto()
   }
 
+  const suggestions = name.trim() && name !== picked ? searchFoods(name) : []
+
   const dayMeals = meals.filter((m) => m.date === date)
   const total = dayMeals.reduce((s, m) => s + m.kcal, 0)
 
@@ -103,6 +107,7 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     setMeals((prev) => [...prev, { id: newId(), date, type, name: name.trim(), kcal: k }])
     setName('')
     setKcal('')
+    setPicked(null)
   }
 
   const remove = (id: string) => setMeals((prev) => prev.filter((m) => m.id !== id))
@@ -219,7 +224,13 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
         <div className="fields">
           <label className="grow2">
             メニュー
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例: 鮭定食" required />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例: 鮭定食（入力で候補を検索）"
+              autoComplete="off"
+              required
+            />
           </label>
           <label>
             カロリー (kcal)
@@ -235,7 +246,28 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
             />
           </label>
         </div>
-        {recentNames.length > 0 && (
+        {suggestions.length > 0 && (
+          <ul className="food-suggest" aria-label="食品の候補">
+            {suggestions.map((f) => (
+              <li key={f.name}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setName(f.name)
+                    setKcal(String(f.kcal))
+                    setPicked(f.name)
+                  }}
+                >
+                  <span className="grow">
+                    {f.name} <span className="muted small">{f.unit}</span>
+                  </span>
+                  <span>{f.kcal} kcal</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {suggestions.length === 0 && recentNames.length > 0 && (
           <div className="chips">
             {recentNames.map(([n, k]) => (
               <button
@@ -245,6 +277,7 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
                 onClick={() => {
                   setName(n)
                   setKcal(String(k))
+                  setPicked(n)
                 }}
               >
                 {n} <span className="muted">{k}</span>
