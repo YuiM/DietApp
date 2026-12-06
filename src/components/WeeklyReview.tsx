@@ -14,7 +14,7 @@ function diff(now: number | null, prev: number | null, digits: number, unit: str
   )
 }
 
-export default function WeeklyReview({ review }: { review: Review }) {
+export default function WeeklyReview({ review, children }: { review: Review; children?: React.ReactNode }) {
   const { streak, thisWeek: w, lastWeek: l } = review
   const badge = streakBadge(streak)
 
@@ -77,6 +77,7 @@ export default function WeeklyReview({ review }: { review: Review }) {
           よく食べたもの: {w.topFoods.map((f) => `${f.name}（${f.count}回）`).join('、')}
         </p>
       )}
+      {children}
     </section>
   )
 }

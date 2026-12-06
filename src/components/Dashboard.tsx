@@ -6,6 +6,8 @@ import { forecast } from '../trend'
 import { weeklyReview } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { formatMinutes } from '../storage'
+import ShareBox from './ShareBox'
+import { todayText, weekText } from '../share'
 
 interface Props {
   profile: Profile
@@ -75,6 +77,24 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>
         </div>
+        <ShareBox
+          build={(includeWeight) =>
+            todayText(
+              {
+                date: d,
+                weightKg: currentWeight,
+                toGoKg: toGo,
+                target,
+                eaten,
+                burned,
+                sleepMin: todayActivity?.sleepMin,
+                steps: todayActivity?.steps,
+                streak: review.streak,
+              },
+              includeWeight,
+            )
+          }
+        />
       </section>
 
       <section className="card">
@@ -120,7 +140,9 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
       </section>
 
-      <WeeklyReview review={review} />
+      <WeeklyReview review={review}>
+        <ShareBox build={(includeWeight) => weekText(review, includeWeight)} />
+      </WeeklyReview>
     </>
   )
 }
