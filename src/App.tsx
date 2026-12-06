@@ -11,6 +11,7 @@ import SettingsView from './components/SettingsView'
 import HealthSection from './components/HealthSection'
 import DataSection from './components/DataSection'
 import ReminderSection from './components/ReminderSection'
+import AiSection from './components/AiSection'
 import { applyReminders } from './reminders'
 
 type Tab = 'home' | 'weight' | 'meal' | 'exercise' | 'settings'
@@ -34,6 +35,7 @@ export default function App() {
     useActiveEnergy: true,
   })
   const [presets, setPresets] = useLocalStorage<MealPreset[]>('diet.presets', [])
+  const [apiKey, setApiKey] = useLocalStorage<string>('diet.apiKey', '')
   const [reminders, setReminders] = useLocalStorage<ReminderSettings>('diet.reminders', {
     weight: { enabled: false, time: '07:30' },
     meal: { enabled: false, time: '20:00' },
@@ -96,6 +98,7 @@ export default function App() {
     setActivity({})
     setHealth({ enabled: false, useActiveEnergy: true })
     setPresets([])
+    setApiKey('')
     const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
     setReminders(off)
     applyReminders(off).catch(() => {})
@@ -142,7 +145,7 @@ export default function App() {
       />
     )
   } else if (tab === 'meal') {
-    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} />
+    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} apiKey={apiKey} onNeedKey={() => setTab('settings')} />
   } else if (tab === 'exercise') {
     content = (
       <ExerciseView
@@ -174,6 +177,7 @@ export default function App() {
               onSync={() => runSync()}
             />
             <ReminderSection settings={reminders} setSettings={setReminders} />
+            <AiSection apiKey={apiKey} setApiKey={setApiKey} />
             <DataSection
               data={{ profile, weights, meals, exercises, activity, presets }}
               onImport={importBackup}

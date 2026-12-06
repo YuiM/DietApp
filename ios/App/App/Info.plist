@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>食事の写真を撮影してカロリーを分析するためにカメラを使用します。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>食事の写真を選んでカロリーを分析するために写真ライブラリを使用します。</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>ヘルスケアの体重・歩数・アクティブエネルギーを読み込み、記録とカロリー計算に使います。</string>
 	<key>NSHealthUpdateUsageDescription</key>

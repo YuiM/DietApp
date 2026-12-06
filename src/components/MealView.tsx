@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { MealEntry, MealPreset, MealType } from '../types'
 import { newId, today } from '../storage'
 import DateNav from './DateNav'
+import type { FoodItem } from '../foodPhoto'
 
 const mealTypes: { id: MealType; label: string }[] = [
   { id: 'breakfast', label: '朝食' },
@@ -23,15 +24,69 @@ interface Props {
   setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
   presets: MealPreset[]
   setPresets: (fn: (prev: MealPreset[]) => MealPreset[]) => void
+  apiKey: string
+  onNeedKey: () => void
 }
 
 const presetKcal = (p: MealPreset) => p.items.reduce((s, i) => s + i.kcal, 0)
 
-export default function MealView({ meals, setMeals, presets, setPresets }: Props) {
+export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey }: Props) {
   const [date, setDate] = useState(today())
   const [type, setType] = useState<MealType>(defaultMealType())
   const [name, setName] = useState('')
   const [kcal, setKcal] = useState('')
+  const photoRef = useRef<HTMLInputElement>(null)
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+  const [review, setReview] = useState<{ items: (FoodItem & { use: boolean })[]; note: string } | null>(null)
+
+  const closePhoto = () => {
+    if (photoUrl) URL.revokeObjectURL(photoUrl)
+    setPhotoUrl(null)
+    setReview(null)
+    setPhotoError(null)
+  }
+
+  const startPhoto = () => {
+    if (!apiKey) {
+      if (confirm('写真分析には Anthropic API キーの設定が必要です。設定画面を開きますか？')) onNeedKey()
+      return
+    }
+    photoRef.current?.click()
+  }
+
+  const handlePhoto = async (file: File | undefined) => {
+    if (photoRef.current) photoRef.current.value = ''
+    if (!file) return
+    closePhoto()
+    setPhotoUrl(URL.createObjectURL(file))
+    setAnalyzing(true)
+    try {
+      const { analyzeFoodPhoto } = await import('../foodPhoto')
+      const r = await analyzeFoodPhoto(file, apiKey)
+      setReview({ items: r.items.map((i) => ({ ...i, use: true })), note: r.note })
+    } catch (e) {
+      setPhotoError((e as Error).message)
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const updateItem = (idx: number, patch: Partial<FoodItem & { use: boolean }>) =>
+    setReview((r) => r && { ...r, items: r.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) })
+
+  const reviewTotal = review?.items.filter((i) => i.use).reduce((s, i) => s + (i.kcal || 0), 0) ?? 0
+
+  const addReviewed = () => {
+    if (!review) return
+    const picked = review.items.filter((i) => i.use && i.name.trim())
+    setMeals((prev) => [
+      ...prev,
+      ...picked.map((i) => ({ id: newId(), date, type, name: i.name.trim(), kcal: Math.max(0, Math.round(i.kcal || 0)) })),
+    ])
+    closePhoto()
+  }
 
   const dayMeals = meals.filter((m) => m.date === date)
   const total = dayMeals.reduce((s, m) => s + m.kcal, 0)
@@ -73,8 +128,68 @@ export default function MealView({ meals, setMeals, presets, setPresets }: Props
     <>
       <DateNav date={date} onChange={setDate} />
 
+      {photoUrl && (
+        <section className="card photo-review">
+          <div className="group-head">
+            <h2>写真から分析</h2>
+            <button className="icon-btn" onClick={closePhoto} aria-label="閉じる">✕</button>
+          </div>
+          <img src={photoUrl} alt="撮影した食事" />
+          {analyzing && <p className="muted center">🔍 カロリーを分析中…</p>}
+          {photoError && <p className="notice error">{photoError}</p>}
+          {review && (
+            <>
+              <p className="hint">内容を確認・修正してから追加してください（AIの推定値です）。</p>
+              <ul className="list">
+                {review.items.map((it, i) => (
+                  <li key={i} className={it.use ? '' : 'off'}>
+                    <input
+                      type="checkbox"
+                      checked={it.use}
+                      onChange={(e) => updateItem(i, { use: e.target.checked })}
+                      aria-label={`${it.name}を追加する`}
+                    />
+                    <span className="grow">
+                      <input value={it.name} onChange={(e) => updateItem(i, { name: e.target.value })} aria-label="メニュー" />
+                      <span className="muted small">{it.amount}</span>
+                    </span>
+                    <input
+                      className="kcal-input"
+                      type="number"
+                      inputMode="numeric"
+                      min="0"
+                      value={Number.isFinite(it.kcal) ? it.kcal : ''}
+                      onChange={(e) => updateItem(i, { kcal: parseInt(e.target.value, 10) })}
+                      aria-label="カロリー"
+                    />
+                    <span className="muted small">kcal</span>
+                  </li>
+                ))}
+              </ul>
+              {review.note && <p className="hint">💡 {review.note}</p>}
+              <button className="primary full" onClick={addReviewed} disabled={reviewTotal === 0 && !review.items.some((i) => i.use)}>
+                {mealTypes.find((t) => t.id === type)!.label}に追加（{reviewTotal.toLocaleString()} kcal）
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
       <form className="card form" onSubmit={submit}>
-        <h2>食事を追加</h2>
+        <div className="group-head">
+          <h2>食事を追加</h2>
+          <button type="button" className="small-btn" onClick={startPhoto} disabled={analyzing}>
+            📷 写真で記録
+          </button>
+        </div>
+        <input
+          ref={photoRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => handlePhoto(e.target.files?.[0])}
+        />
         <div className="segmented">
           {mealTypes.map((t) => (
             <button
