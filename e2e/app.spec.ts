@@ -181,3 +181,26 @@ test('記録の削除は確認してから行う（キャンセルなら残る�
   await row.getByRole('button', { name: '削除' }).click()
   await expect(row).toHaveCount(0)
 })
+
+test('セット登録でワンタップ記録し、週の振り返りに反映される（継続中の人の流れ）', async ({ page }) => {
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('72')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+
+  await tab(page, '食事').click()
+  await page.getByPlaceholder('料理名を入力して検索').fill('いつもの定食')
+  await page.getByPlaceholder('例: 650').fill('500')
+  await page.getByRole('button', { name: '追加する' }).click()
+
+  page.once('dialog', (d) => d.accept('いつもの朝食'))
+  await page.getByRole('button', { name: '⭐ セット登録' }).click()
+  const chip = page.getByRole('button', { name: /^⭐ いつもの朝食/ })
+  await expect(chip).toBeVisible()
+  await chip.click()
+  await expect(page.getByText(/合計\s*1,?000\s*kcal/)).toBeVisible()
+
+  await tab(page, 'ホーム').click()
+  const review = page.locator('section', { has: page.getByRole('heading', { name: 'この1週間の振り返り' }) })
+  await expect(review).toBeVisible()
+  await expect(review.locator('.streak-num')).toHaveText('1')
+})
