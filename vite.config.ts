@@ -34,6 +34,11 @@ export default defineConfig({
   plugins: [react(), securityHeaders()],
   // 相対パスで出力して、GitHub Pages（/DietApp/）と iOS アプリの両方で動くようにする
   base: './',
+  build: {
+    // Vite 8 で既定が Safari 16.4 に上がったが、iOS アプリは iOS 16.0 から対応しているので
+    // Vite 7 と同じ出力先（baseline-widely-available 相当）に固定する
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+  },
   test: {
     include: ['src/**/*.test.ts'],
   },
