@@ -26,7 +26,23 @@
 ```bash
 npm install
 npm run dev          # ブラウザで http://localhost:5173
+npm test             # 単体テスト (Vitest)
+npm run test:e2e     # E2E テスト (Playwright、本番ビルドで実行)
+npm run typecheck
 ```
+
+## テストとセキュリティ
+
+| 仕組み | 内容 |
+| --- | --- |
+| CI（`.github/workflows/ci.yml`） | 型チェック・単体テスト・`npm audit`（high 以上で失敗）・`npm audit signatures`・E2E。すべて通ったときだけ GitHub Pages に公開 |
+| SAST | CodeQL（`security-extended`、TypeScript と GitHub Actions ワークフロー）を push / PR / 毎週実行 |
+| DAST | OWASP ZAP baseline を CI（本番ビルド）と、公開サイトに毎週実行。除外ルールと理由は `.zap/rules.tsv` |
+| 依存関係 | Dependabot（npm / GitHub Actions を毎週。公開7日未満の版は待つ）、PR では dependency-review でも確認 |
+| サプライチェーン | Actions はコミット SHA で固定、ワークフローの権限は最小限、checkout は認証情報を残さない |
+| アプリ | 本番ビルドに CSP（通信先は Claude API と Open Food Facts のみ）と `no-referrer` を付与。バックアップ復元時は型と範囲を検証し、CSV は数式インジェクション対策済み |
+
+脆弱性の報告方法は [SECURITY.md](SECURITY.md) を参照してください。
 
 ### iPhoneアプリ
 

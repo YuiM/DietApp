@@ -31,6 +31,18 @@ export function isValidBarcode(code: string): boolean {
   return (10 - (sum % 10)) % 10 === check
 }
 
+/** UPC-E（8桁）を UPC-A（12桁）に展開する。チェックディジットは展開後の番号で計算されている */
+export function upcEToA(code: string): string | null {
+  if (!/^[01]\d{7}$/.test(code)) return null
+  const [n, a, b, c, d, e, f, check] = code
+  let body: string
+  if (f <= '2') body = `${a}${b}${f}0000${c}${d}${e}`
+  else if (f === '3') body = `${a}${b}${c}00000${d}${e}`
+  else if (f === '4') body = `${a}${b}${c}${d}00000${e}`
+  else body = `${a}${b}${c}${d}${e}0000${f}`
+  return `${n}${body}${check}`
+}
+
 const reader = new MultiFormatReader()
 reader.setHints(
   new Map<DecodeHintType, unknown>([
@@ -70,10 +82,12 @@ export async function decodeBarcode(file: File): Promise<string | null> {
     const source = new HTMLCanvasElementLuminanceSource(toCanvas(img, side))
     for (const Binarizer of [HybridBinarizer, GlobalHistogramBinarizer]) {
       try {
-        const text = reader.decode(new BinaryBitmap(new Binarizer(source))).getText()
-        // UPC-A は先頭に0を付けた EAN-13 として扱う
-        const code = text.length === 12 ? `0${text}` : text
-        if (isValidBarcode(code)) return code
+        const result = reader.decode(new BinaryBitmap(new Binarizer(source)))
+        let text: string | null = result.getText()
+        // UPC-E は UPC-A に展開し、UPC-A は先頭に0を付けた EAN-13 として扱う
+        if (result.getBarcodeFormat() === BarcodeFormat.UPC_E) text = upcEToA(text)
+        const code = text?.length === 12 ? `0${text}` : text
+        if (code && isValidBarcode(code)) return code
       } catch {
         // 次の条件で再試行
       }
@@ -84,7 +98,8 @@ export async function decodeBarcode(file: File): Promise<string | null> {
 
 const grams = (s: unknown): number | undefined => {
   if (typeof s !== 'string') return undefined
-  const m = s.replace(/,/g, '.').match(/([\d.]+)\s*(kg|g|ml|l)\b/i)
+  // 「1,000 g」の桁区切りは取り除き、「1,5 kg」の小数点のカンマは . にする
+  const m = s.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/,/g, '.').match(/([\d.]+)\s*(kg|g|ml|l)\b/i)
   if (!m) return undefined
   const v = parseFloat(m[1]) * (/^k|^l$/i.test(m[2]) ? 1000 : 1)
   return v > 0 ? v : undefined
@@ -97,6 +112,7 @@ const num = (v: unknown): number | undefined => {
 
 /** Open Food Facts で商品を検索する（バーコード番号のみを送信）。見つからなければ null */
 export async function lookupOpenFoodFacts(code: string): Promise<ProductInfo | null> {
+  if (!/^\d{8,14}$/.test(code)) throw new Error('バーコード番号が正しくありません')
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 10000)
   let data: { status?: number; product?: Record<string, unknown> }

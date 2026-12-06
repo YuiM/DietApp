@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+let warned = false
+
 export function useLocalStorage<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -11,7 +13,16 @@ export function useLocalStorage<T>(key: string, initial: T) {
   })
 
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(value))
+    try {
+      localStorage.setItem(key, JSON.stringify(value))
+    } catch (e) {
+      // 容量不足などで保存できないときに画面ごと落ちないようにし、一度だけ知らせる
+      console.error(`保存に失敗しました (${key})`, e)
+      if (!warned) {
+        warned = true
+        alert('データを保存できませんでした。端末の空き容量を確認し、バックアップを取ってください。')
+      }
+    }
   }, [key, value])
 
   return [value, setValue] as const
@@ -44,7 +55,8 @@ export function addDays(iso: string, n: number): string {
 
 /** 分を「7時間12分」の形に */
 export function formatMinutes(min: number): string {
-  const h = Math.floor(min / 60)
-  const m = Math.round(min % 60)
+  const total = Math.round(min)
+  const h = Math.floor(total / 60)
+  const m = total % 60
   return h > 0 ? `${h}時間${m > 0 ? `${m}分` : ''}` : `${m}分`
 }

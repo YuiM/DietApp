@@ -282,9 +282,9 @@ export default function BarcodeCard({ file, products, setProducts, mealLabel, on
         >
           <input
             value={manualCode}
-            onChange={(e) => setManualCode(e.target.value.replace(/\D/g, ''))}
+            // 「JAN: 4901…」のような貼り付けにも対応するため、数字だけ取り出してから13桁に切る
+            onChange={(e) => setManualCode(e.target.value.replace(/\D/g, '').slice(0, 13))}
             inputMode="numeric"
-            maxLength={13}
             placeholder="番号を入力（例: 4901234567894）"
             aria-label="バーコード番号"
           />
