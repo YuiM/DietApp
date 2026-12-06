@@ -15,7 +15,7 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 
 ## ルール
 - リポジトリは公開（YuiM/DietApp）。push は公開と同じ。秘密情報・個人情報をコミットしない
-- main はブランチ保護済み（PR 必須・CI/CodeQL/DAST 合格必須）。作業前にブランチを切り、PR で反映。push・マージ前にユーザーに確認
+- main はブランチ保護済み（PR 必須・CI/CodeQL/DAST 合格必須）。作業前にブランチを切り、PR で反映。push・PR 作成は確認なしで行い、マージはユーザーが「マージ」と言ったときだけ
 - 作業フォルダーは他のセッションと共有することがある。`git add` はファイル名を指定する
 - 実機の HealthKit は有料 Apple Developer チームでの署名が必要
 - 返答は日本語で
@@ -24,3 +24,6 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 - 変更前に `npm run typecheck && npm test` が通ることを前提に、終わったら同じコマンドで確認
 - 広い調査は Explore サブエージェントに任せ、結論だけ受け取る
 - 1つの機能・修正ごとにセッションを分ける
+
+## 改善サイクル
+- ユーザーが「Go」と言ったら `.claude/skills/improve-cycle` スキルを実行（ペルソナ → セキュリティ → CI/CD → シミュレーター → 改善 → `docs/improvement-log.md` に記録）
