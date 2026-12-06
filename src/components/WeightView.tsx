@@ -47,7 +47,7 @@ export default function WeightView({ weights, setWeights, targetWeight, heightCm
     setWaist('')
   }
 
-  const remove = (id: string) => setWeights((prev) => prev.filter((x) => x.id !== id))
+  const remove = (id: string) => confirm('この記録を削除しますか？') && setWeights((prev) => prev.filter((x) => x.id !== id))
   const list = [...weights].reverse()
 
   return (

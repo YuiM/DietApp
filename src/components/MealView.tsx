@@ -5,6 +5,7 @@ import DateNav from './DateNav'
 import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
 import BarcodeCard from './BarcodeCard'
+import { imagePreviewUrl } from '../imagePreview'
 
 const mealTypes: { id: MealType; label: string }[] = [
   { id: 'breakfast', label: '朝食' },
@@ -78,7 +79,12 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     if (photoRef.current) photoRef.current.value = ''
     if (!file) return
     closePhoto()
-    setPhotoUrl(URL.createObjectURL(file))
+    const url = imagePreviewUrl(file)
+    if (!url) {
+      alert('画像ファイルを選んでください')
+      return
+    }
+    setPhotoUrl(url)
     setAnalyzing(true)
     try {
       const { analyzeFoodPhoto } = await import('../foodPhoto')
@@ -126,7 +132,7 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     setPicked(null)
   }
 
-  const remove = (id: string) => setMeals((prev) => prev.filter((m) => m.id !== id))
+  const remove = (id: string) => confirm('この記録を削除しますか？') && setMeals((prev) => prev.filter((m) => m.id !== id))
 
   const addPreset = (p: MealPreset) =>
     setMeals((prev) => [...prev, ...p.items.map((i) => ({ id: newId(), date, type, ...i }))])
@@ -277,7 +283,7 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例: 鮭定食（入力で候補を検索）"
+              placeholder="料理名を入力して検索"
               autoComplete="off"
               required
             />
