@@ -1,5 +1,7 @@
 # ダイエット記録
 
+**Web版:** https://yuim.github.io/DietApp/ （main にプッシュすると GitHub Actions で自動公開）
+
 体重・食事・運動を記録するダイエットアプリ。React + Vite のWebアプリとして動き、Capacitor で iPhone アプリにもなります。
 
 ## 機能
