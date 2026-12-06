@@ -6,10 +6,9 @@ interface Props {
   profile: Profile | null
   currentWeight: number | null
   onSave: (p: Profile) => void
-  onReset: () => void
 }
 
-export default function SettingsView({ profile, currentWeight, onSave, onReset }: Props) {
+export default function SettingsView({ profile, currentWeight, onSave }: Props) {
   const [sex, setSex] = useState<Sex>(profile?.sex ?? 'female')
   const [age, setAge] = useState(String(profile?.age ?? ''))
   const [height, setHeight] = useState(String(profile?.heightCm ?? ''))
@@ -43,7 +42,7 @@ export default function SettingsView({ profile, currentWeight, onSave, onReset }
       {!profile && (
         <div className="card welcome">
           <h2>ようこそ 👋</h2>
-          <p>プロフィールを入力すると、BMIや1日の目標カロリーを計算します。データはこのブラウザ内にのみ保存されます。</p>
+          <p>プロフィールを入力すると、BMIや1日の目標カロリーを計算します。データはこの端末内にのみ保存されます。</p>
         </div>
       )}
 
@@ -106,19 +105,6 @@ export default function SettingsView({ profile, currentWeight, onSave, onReset }
         </section>
       )}
 
-      {profile && (
-        <section className="card">
-          <h2>データ</h2>
-          <button
-            className="danger full"
-            onClick={() => {
-              if (confirm('すべての記録とプロフィールを削除します。元に戻せません。よろしいですか？')) onReset()
-            }}
-          >
-            すべてのデータを削除
-          </button>
-        </section>
-      )}
     </>
   )
 }

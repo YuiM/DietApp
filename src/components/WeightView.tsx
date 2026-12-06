@@ -75,6 +75,7 @@ export default function WeightView({ weights, setWeights, targetWeight, heightCm
                   <span className="date">{formatDate(w.date)}</span>
                   <span className="grow">
                     <strong>{w.weightKg.toFixed(1)} kg</strong>
+                    {w.source === 'health' && <span className="badge">ヘルスケア</span>}
                     <span className="muted"> BMI {bmi(w.weightKg, heightCm).toFixed(1)}</span>
                   </span>
                   {diff !== null && (

@@ -1,4 +1,4 @@
-import type { ExerciseEntry, MealEntry, Profile, WeightEntry } from '../types'
+import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
@@ -9,13 +9,18 @@ interface Props {
   currentWeight: number | null
   meals: MealEntry[]
   exercises: ExerciseEntry[]
+  activity: Record<string, DailyActivity>
+  useActiveEnergy: boolean
   onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, onNavigate }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, onNavigate }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
-  const burned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
+  const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
+  const todayActivity = activity[d]
+  const fromHealth = useActiveEnergy && todayActivity?.activeKcal != null
+  const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
   if (currentWeight === null) {
     return (
@@ -50,8 +55,11 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <div className="stats">
           <div><span className="label">目標</span>{target.toLocaleString()}</div>
           <div><span className="label">摂取</span>{eaten.toLocaleString()}</div>
-          <div><span className="label">運動</span>+{burned.toLocaleString()}</div>
+          <div><span className="label">{fromHealth ? '活動 ❤️' : '運動'}</span>+{burned.toLocaleString()}</div>
         </div>
+        {todayActivity?.steps != null && (
+          <p className="hint center">👟 今日の歩数 {todayActivity.steps.toLocaleString()} 歩</p>
+        )}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>

@@ -15,6 +15,8 @@ export interface WeightEntry {
   id: string
   date: string // YYYY-MM-DD
   weightKg: number
+  /** 未指定は手入力 */
+  source?: 'manual' | 'health'
 }
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack'
@@ -33,4 +35,18 @@ export interface ExerciseEntry {
   name: string
   minutes: number
   kcal: number
+}
+
+/** ヘルスケアから取り込んだ1日の活動量 */
+export interface DailyActivity {
+  date: string
+  steps?: number
+  activeKcal?: number
+}
+
+export interface HealthSettings {
+  enabled: boolean
+  /** その日の消費カロリーにヘルスケアのアクティブエネルギーを使う */
+  useActiveEnergy: boolean
+  lastSync?: string // ISO日時
 }

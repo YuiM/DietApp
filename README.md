@@ -1,0 +1,28 @@
+# ダイエット記録
+
+体重・食事・運動を記録するダイエットアプリ。React + Vite のWebアプリとして動き、Capacitor で iPhone アプリにもなります。
+
+## 機能
+- 体重記録とグラフ、BMI・目標摂取カロリーの計算
+- 食事・運動の記録（運動はMETsから消費カロリーを自動計算）
+- iPhoneアプリ版: ヘルスケアから体重・歩数・アクティブエネルギーを自動取り込み
+- バックアップ（JSON）/ 復元、CSV書き出し
+
+データは端末内（localStorage）にのみ保存されます。
+
+## 開発
+
+```bash
+npm install
+npm run dev          # ブラウザで http://localhost:5173
+```
+
+### iPhoneアプリ
+
+```bash
+npm run build && npx cap sync ios
+npx cap open ios     # Xcodeで開いて実行
+```
+
+- ヘルスケア連携はネイティブの `ios/App/App/HealthKitPlugin.swift` で実装しています。
+- シミュレーターではそのまま動きます。実機でヘルスケアを使うには、有料の Apple Developer Program のチームで署名する必要があります（無料の Personal Team は HealthKit に非対応）。
