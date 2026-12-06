@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { MealEntry, MealType } from '../types'
+import type { MealEntry, MealPreset, MealType } from '../types'
 import { newId, today } from '../storage'
 import DateNav from './DateNav'
 
@@ -21,9 +21,13 @@ function defaultMealType(): MealType {
 interface Props {
   meals: MealEntry[]
   setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
+  presets: MealPreset[]
+  setPresets: (fn: (prev: MealPreset[]) => MealPreset[]) => void
 }
 
-export default function MealView({ meals, setMeals }: Props) {
+const presetKcal = (p: MealPreset) => p.items.reduce((s, i) => s + i.kcal, 0)
+
+export default function MealView({ meals, setMeals, presets, setPresets }: Props) {
   const [date, setDate] = useState(today())
   const [type, setType] = useState<MealType>(defaultMealType())
   const [name, setName] = useState('')
@@ -48,6 +52,23 @@ export default function MealView({ meals, setMeals }: Props) {
 
   const remove = (id: string) => setMeals((prev) => prev.filter((m) => m.id !== id))
 
+  const addPreset = (p: MealPreset) =>
+    setMeals((prev) => [...prev, ...p.items.map((i) => ({ id: newId(), date, type, ...i }))])
+
+  const saveAsPreset = (t: MealType, items: MealEntry[]) => {
+    const label = mealTypes.find((m) => m.id === t)!.label
+    const name = prompt('セットの名前を入力してください', `いつもの${label}`)?.trim()
+    if (!name) return
+    setPresets((prev) => [
+      ...prev.filter((p) => p.name !== name),
+      { id: newId(), name, items: items.map(({ name, kcal }) => ({ name, kcal })) },
+    ])
+  }
+
+  const deletePreset = (p: MealPreset) => {
+    if (confirm(`セット「${p.name}」を削除しますか？`)) setPresets((prev) => prev.filter((x) => x.id !== p.id))
+  }
+
   return (
     <>
       <DateNav date={date} onChange={setDate} />
@@ -66,6 +87,20 @@ export default function MealView({ meals, setMeals }: Props) {
             </button>
           ))}
         </div>
+        {presets.length > 0 && (
+          <div className="chips">
+            {presets.map((p) => (
+              <span key={p.id} className="preset-chip">
+                <button type="button" onClick={() => addPreset(p)}>
+                  ⭐ {p.name} <span className="muted">{presetKcal(p)}</span>
+                </button>
+                <button type="button" className="remove" onClick={() => deletePreset(p)} aria-label={`${p.name}を削除`}>
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="fields">
           <label className="grow2">
             メニュー
@@ -116,9 +151,12 @@ export default function MealView({ meals, setMeals }: Props) {
           const sub = items.reduce((s, m) => s + m.kcal, 0)
           return (
             <div key={t.id} className="group">
-              <h3>
-                {t.label} <span className="muted">{sub.toLocaleString()} kcal</span>
-              </h3>
+              <div className="group-head">
+                <h3>
+                  {t.label} <span className="muted">{sub.toLocaleString()} kcal</span>
+                </h3>
+                <button className="small-btn" onClick={() => saveAsPreset(t.id, items)}>⭐ セット登録</button>
+              </div>
               <ul className="list">
                 {items.map((m) => (
                   <li key={m.id}>

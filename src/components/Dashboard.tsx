@@ -2,6 +2,7 @@ import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } fr
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
+import { forecast } from '../trend'
 
 interface Props {
   profile: Profile
@@ -40,6 +41,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const start = weights[0].weightKg
   const lost = start - currentWeight
   const recent = weights.slice(-30)
+  const fc = forecast(weights, profile.targetWeightKg)
 
   return (
     <>
@@ -76,7 +78,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           </div>
           <div>
             <span className="label">開始から</span>
-            {lost >= 0 ? '-' : '+'}{Math.abs(lost).toFixed(1)} kg
+            {Math.abs(lost) < 0.05 ? '±0.0' : `${lost > 0 ? '-' : '+'}${Math.abs(lost).toFixed(1)}`} kg
           </div>
         </div>
         <div className="stats">
@@ -85,6 +87,23 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <div />
         </div>
         <WeightChart weights={recent} targetWeight={profile.targetWeightKg} height={160} />
+        {fc && (
+          <div className="forecast">
+            <div>
+              トレンド <strong>{fc.trend.toFixed(1)} kg</strong>
+              <span className={fc.weeklyChange < 0 ? 'down' : fc.weeklyChange > 0 ? 'up' : 'muted'}>
+                {' '}（週 {fc.weeklyChange > 0 ? '+' : ''}{fc.weeklyChange.toFixed(2)} kg）
+              </span>
+            </div>
+            <div className="muted">
+              {fc.reached
+                ? '🎉 トレンドでも目標を達成しています'
+                : fc.goalDate
+                  ? `📅 このペースなら ${fc.goalDate.replace(/-/g, '/')} ごろ目標達成`
+                  : '最近のペースでは体重が減っていません。食事と運動を見直してみましょう'}
+            </div>
+          </div>
+        )}
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
       </section>
     </>

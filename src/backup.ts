@@ -1,4 +1,4 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, WeightEntry } from './types'
 import { today } from './storage'
 
 export interface BackupData {
@@ -10,6 +10,7 @@ export interface BackupData {
   meals: MealEntry[]
   exercises: ExerciseEntry[]
   activity: Record<string, DailyActivity>
+  presets?: MealPreset[]
 }
 
 /** ファイルを共有シート (iOS) またはダウンロードで書き出す */

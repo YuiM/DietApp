@@ -50,3 +50,20 @@ export interface HealthSettings {
   useActiveEnergy: boolean
   lastSync?: string // ISO日時
 }
+
+/** ワンタップで記録できる食事セット (お気に入り) */
+export interface MealPreset {
+  id: string
+  name: string
+  items: { name: string; kcal: number }[]
+}
+
+export interface ReminderItem {
+  enabled: boolean
+  time: string // HH:MM
+}
+
+export interface ReminderSettings {
+  weight: ReminderItem
+  meal: ReminderItem
+}

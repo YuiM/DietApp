@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalStorage } from './storage'
-import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, Profile, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, ReminderSettings, WeightEntry } from './types'
 import { requestHealthAccess, syncHealth } from './health'
 import type { BackupData } from './backup'
 import Dashboard from './components/Dashboard'
@@ -10,6 +10,8 @@ import ExerciseView from './components/ExerciseView'
 import SettingsView from './components/SettingsView'
 import HealthSection from './components/HealthSection'
 import DataSection from './components/DataSection'
+import ReminderSection from './components/ReminderSection'
+import { applyReminders } from './reminders'
 
 type Tab = 'home' | 'weight' | 'meal' | 'exercise' | 'settings'
 
@@ -30,6 +32,11 @@ export default function App() {
   const [health, setHealth] = useLocalStorage<HealthSettings>('diet.health', {
     enabled: false,
     useActiveEnergy: true,
+  })
+  const [presets, setPresets] = useLocalStorage<MealPreset[]>('diet.presets', [])
+  const [reminders, setReminders] = useLocalStorage<ReminderSettings>('diet.reminders', {
+    weight: { enabled: false, time: '07:30' },
+    meal: { enabled: false, time: '20:00' },
   })
   const [tab, setTab] = useState<Tab>(profile ? 'home' : 'settings')
   const [syncing, setSyncing] = useState(false)
@@ -88,6 +95,10 @@ export default function App() {
     setExercises([])
     setActivity({})
     setHealth({ enabled: false, useActiveEnergy: true })
+    setPresets([])
+    const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
+    setReminders(off)
+    applyReminders(off).catch(() => {})
     setTab('settings')
   }
 
@@ -97,6 +108,7 @@ export default function App() {
     setMeals(b.meals)
     setExercises(b.exercises)
     setActivity(b.activity)
+    if (b.presets) setPresets(b.presets)
   }
 
   let content
@@ -130,7 +142,7 @@ export default function App() {
       />
     )
   } else if (tab === 'meal') {
-    content = <MealView meals={meals} setMeals={setMeals} />
+    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} />
   } else if (tab === 'exercise') {
     content = (
       <ExerciseView
@@ -161,8 +173,9 @@ export default function App() {
               onConnect={() => runSync({ connect: true })}
               onSync={() => runSync()}
             />
+            <ReminderSection settings={reminders} setSettings={setReminders} />
             <DataSection
-              data={{ profile, weights, meals, exercises, activity }}
+              data={{ profile, weights, meals, exercises, activity, presets }}
               onImport={importBackup}
               onReset={resetAll}
             />

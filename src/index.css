@@ -147,3 +147,21 @@ button.full { width: 100%; margin-top: 8px; }
 .toggle input { width: 20px; height: 20px; flex: none; margin-top: 2px; accent-color: var(--accent); }
 .toggle small { display: block; }
 button.link { border: none; background: none; color: var(--muted); text-decoration: underline; padding: 8px 0 0; font-size: 0.8rem; }
+
+.chart .line.raw { stroke-width: 1.2; opacity: 0.45; }
+.chart .trend-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.legend { margin: 4px 0 0; font-size: 0.7rem; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.swatch { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--accent); margin-left: 6px; }
+.swatch.raw { opacity: 0.45; border-top-width: 1.2px; }
+.forecast { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
+.preset-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 10px; border-radius: 999px; font-size: 0.8rem; border: 1px solid var(--accent); background: var(--accent-soft); }
+.preset-chip > button { border: none; background: none; padding: 4px 6px; font-size: 0.8rem; }
+.preset-chip > button.remove { color: var(--muted); padding: 4px 8px 4px 2px; }
+.group-head { display: flex; align-items: center; justify-content: space-between; }
+.small-btn { padding: 2px 8px; font-size: 0.75rem; border-radius: 8px; color: var(--accent); border-color: var(--accent); background: transparent; }
+.time-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.time-row .grow { flex: 1; }
+.time-row input[type='time'] { width: 110px; min-height: 36px; padding: 6px 8px; }
+
+.time-row .toggle { align-items: center; }
+.time-row .toggle input { margin-top: 0; }
