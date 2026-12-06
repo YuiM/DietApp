@@ -1,0 +1,84 @@
+import type { ExerciseEntry, MealEntry, Profile, WeightEntry } from '../types'
+import { bmi, bmiLabel, targetCalories } from '../calc'
+import { today } from '../storage'
+import WeightChart from './WeightChart'
+
+interface Props {
+  profile: Profile
+  weights: WeightEntry[]
+  currentWeight: number | null
+  meals: MealEntry[]
+  exercises: ExerciseEntry[]
+  onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
+}
+
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, onNavigate }: Props) {
+  const d = today()
+  const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
+  const burned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
+
+  if (currentWeight === null) {
+    return (
+      <div className="card empty">
+        <p>まずは今日の体重を記録しましょう。</p>
+        <button className="primary" onClick={() => onNavigate('weight')}>体重を記録</button>
+      </div>
+    )
+  }
+
+  const target = targetCalories(profile, currentWeight)
+  const budget = target + burned
+  const remaining = budget - eaten
+  const pct = Math.min(100, (eaten / budget) * 100)
+  const b = bmi(currentWeight, profile.heightCm)
+  const toGo = currentWeight - profile.targetWeightKg
+  const start = weights[0].weightKg
+  const lost = start - currentWeight
+  const recent = weights.slice(-30)
+
+  return (
+    <>
+      <section className="card">
+        <h2>今日のカロリー</h2>
+        <div className="big-number">
+          <span className={remaining < 0 ? 'over' : ''}>{remaining.toLocaleString()}</span>
+          <small>kcal {remaining < 0 ? 'オーバー' : '残り'}</small>
+        </div>
+        <div className="progress">
+          <div className={`bar ${remaining < 0 ? 'over' : ''}`} style={{ width: `${pct}%` }} />
+        </div>
+        <div className="stats">
+          <div><span className="label">目標</span>{target.toLocaleString()}</div>
+          <div><span className="label">摂取</span>{eaten.toLocaleString()}</div>
+          <div><span className="label">運動</span>+{burned.toLocaleString()}</div>
+        </div>
+        <div className="row-buttons">
+          <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
+          <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>体重</h2>
+        <div className="stats">
+          <div><span className="label">現在</span>{currentWeight.toFixed(1)} kg</div>
+          <div>
+            <span className="label">目標まで</span>
+            {toGo > 0 ? `${toGo.toFixed(1)} kg` : '達成 🎉'}
+          </div>
+          <div>
+            <span className="label">開始から</span>
+            {lost >= 0 ? '-' : '+'}{Math.abs(lost).toFixed(1)} kg
+          </div>
+        </div>
+        <div className="stats">
+          <div><span className="label">BMI</span>{b.toFixed(1)}</div>
+          <div><span className="label">判定</span>{bmiLabel(b)}</div>
+          <div />
+        </div>
+        <WeightChart weights={recent} targetWeight={profile.targetWeightKg} height={160} />
+        <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
+      </section>
+    </>
+  )
+}
