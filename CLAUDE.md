@@ -24,3 +24,6 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 - 変更前に `npm run typecheck && npm test` が通ることを前提に、終わったら同じコマンドで確認
 - 広い調査は Explore サブエージェントに任せ、結論だけ受け取る
 - 1つの機能・修正ごとにセッションを分ける
+
+## 改善サイクル
+- ユーザーが「Go」と言ったら `.claude/skills/improve-cycle` スキルを実行（ペルソナ → セキュリティ → CI/CD → シミュレーター → 改善 → `docs/improvement-log.md` に記録）
