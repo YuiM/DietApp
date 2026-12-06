@@ -39,7 +39,7 @@ npm audit --omit=dev --audit-level=low 2>&1 | tail -5
 ```
 - DAST が失敗していれば、その run の ZAP の警告名だけ取る（`gh run view <id> --log-failed | grep -E 'WARN|FAIL' | head -20`）
 - Dependabot PR：CI 合格のものはマージ候補としてユーザーに提示（マージはしない）。メジャー更新が個別 PR に分かれる問題が続くなら `.github/dependabot.yml` の groups を見直す
-- 観点チェック（差分があったときだけ詳しく見る）：CSP（`index.html`）、localStorage に機微情報を置いていないか、`@anthropic-ai/sdk` の API キーがバンドルに入らないか（`grep -r "sk-ant" dist/ src/`）、`Info.plist` の権限説明文
+- 観点チェック（差分があったときだけ詳しく見る）：CSP（`index.html`）、localStorage に機微情報を置いていないか、`@anthropic-ai/sdk` の API キーがバンドルに入らないか（`grep -rE "sk-ant-(api|admin)[0-9]{2}-" dist/ src/`。`sk-ant-...` は入力欄の例文なので無視）、`Info.plist` の権限説明文
 
 ### 3. CI/CD
 `.github/workflows/*.yml` を前回から変更があったときだけ読む（`git log -1 --format=%cs -- .github/workflows`）。確認観点：
@@ -51,6 +51,8 @@ npm audit --omit=dev --audit-level=low 2>&1 | tail -5
 1. `npm run build && npx cap sync ios`
 2. iOS Simulator の `attach`（ユーザーが見る前提なら先に）→ `build` ツールで `ios/App/App.xcodeproj`（scheme `App`）をビルド → `launch`（bundle id `com.yuim.dietapp`）
 3. ペルソナごとのシナリオを1本ずつ実行。各シナリオで **問題が出た画面だけ** スクリーンショット。合否を1行で記録
+   - simulator ツールは日本語を入力できない（ASCII のみ）。文字入力が要る操作は E2E（`e2e/`）で確認し、シミュレーターはネイティブ固有の確認（起動・権限ダイアログ・カメラ/写真ピッカー・セーフエリア・キーボード表示）に絞る
+   - タップはキーボードの開閉アニメーションが終わってから（直後はタップ位置がずれる）
 4. Web 側は `npm run test:e2e` で代用確認（シミュレーターで再現しない不具合の切り分け用）
 - HealthKit の実データは Personal Team では検証不可。そこは「未検証」と明記してスキップ
 
@@ -58,7 +60,7 @@ npm audit --omit=dev --audit-level=low 2>&1 | tail -5
 - 優先度：セキュリティ（高・中） > シミュレーターで再現した不具合 > ペルソナのつまずき > CI 改善
 - 1件ずつ：修正 → `npm run typecheck && npm test`（UI 変更は `npm run test:e2e` も）→ 必要ならシミュレーターで該当シナリオだけ再確認
 - 修正にはテストを足す（`src/__tests__/` または `e2e/`）
-- コミットはファイル名を指定して `git add`。push・PR 作成・マージは**ユーザー確認後**
+- コミットはファイル名を指定して `git add`
 
 ### 6. 記録
 `docs/improvement-log.md` の**先頭**に追記（20行以内）：
@@ -72,4 +74,5 @@ npm audit --omit=dev --audit-level=low 2>&1 | tail -5
 ```
 
 ### 7. 報告
-ユーザーには「対応したこと／未対応・次回候補／ユーザーの判断が要るもの（マージ・push・ワークフロー変更）」だけを短く伝え、最後に push と PR 作成の可否を1つの質問で聞く。
+確認なしで push → PR 作成（下書きにしない）まで行い、Auto-fix を有効にする。
+ユーザーには「対応したこと／未対応・次回候補／ユーザーの判断が要るもの（ワークフロー変更など）」と PR の URL を短く伝え、最後に「マージしますか？」を1つの質問で聞く。**マージはユーザーが「マージ」と言ったときだけ**（`gh pr merge <番号> --merge --delete-branch`、CI 合格を確認してから）。
