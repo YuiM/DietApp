@@ -1,0 +1,75 @@
+---
+name: improve-cycle
+description: DietApp の改善サイクル（ペルソナ5名 → SAST/DAST/Dependabot/セキュリティ → CI/CD → iOS シミュレーター検証 → 改善実装 → 記録）を1回まわす。ユーザーが「Go」「ゴー」「改善サイクル」と言ったら使う。
+---
+
+# 改善サイクル（Go）
+
+目的：1回の実行で「見つける → 直す → 記録する」を小さく1周させる。**トークン節約が最優先**。
+
+## 節約ルール（全ステップ共通）
+- README・ソース全体を読まない。必要な箇所だけ `grep` / `sed -n` で読む
+- 前回の結果は `docs/improvement-log.md` の**最新エントリだけ**読む（`sed -n '1,40p'`）
+- ペルソナは `docs/personas.md` を再利用。無いときだけ作る
+- `gh` の出力は `--json ... -q` / `--jq` で必要な列だけにする。ログ全文は取らない
+- スクリーンショットは `scale` 0.5 以下、1シナリオ1〜2枚まで
+- 見つかった問題は**優先度上位3件だけ**直す。残りはログの「次回候補」に1行ずつ
+- サブエージェントは使わない（ユーザーが頼んだときだけ）
+
+## 手順
+
+### 0. 準備
+- `git status -sb` がクリーンで `main` が最新か確認。作業ブランチ `improve/YYYYMMDD` を切る
+- `docs/improvement-log.md` があれば最新エントリを読み、「次回候補」を今回の候補に加える
+
+### 1. ペルソナ（5名）
+- `docs/personas.md` があればそれを使う
+- 無ければ `grep -n '^#' README.md` で機能の見出しだけ拾い、5名を作る。各ペルソナは5行以内：
+  名前・年齢/状況、目的、よく使う機能、つまずきやすい点、**シミュレーターでの検証シナリオ1本**（3〜5操作）
+- 偏らないように：初心者／継続中の中級者／ヘルスケア連携重視／食事記録中心（バーコード・写真）／アクセシビリティ配慮が必要な人
+
+### 2. セキュリティ（SAST・DAST・Dependabot・依存関係）
+次をまとめて取り、問題があるものだけ一覧にする：
+```bash
+gh api repos/YuiM/DietApp/code-scanning/alerts --jq '[.[]|select(.state=="open")|{n:.number,r:.rule.id,s:.rule.security_severity_level,f:.most_recent_instance.location.path}]'
+gh api repos/YuiM/DietApp/dependabot/alerts --jq '[.[]|select(.state=="open")|{n:.number,p:.dependency.package.name,s:.security_advisory.severity}]'
+gh pr list --author app/dependabot --json number,title,statusCheckRollup --jq '.[]|{number,title,ok:([.statusCheckRollup[]?.conclusion]|all(.=="SUCCESS" or .=="SKIPPED" or .=="NEUTRAL"))}'
+gh run list --workflow dast-production.yml --limit 1 --json conclusion,createdAt
+npm audit --omit=dev --audit-level=low 2>&1 | tail -5
+```
+- DAST が失敗していれば、その run の ZAP の警告名だけ取る（`gh run view <id> --log-failed | grep -E 'WARN|FAIL' | head -20`）
+- Dependabot PR：CI 合格のものはマージ候補としてユーザーに提示（マージはしない）。メジャー更新が個別 PR に分かれる問題が続くなら `.github/dependabot.yml` の groups を見直す
+- 観点チェック（差分があったときだけ詳しく見る）：CSP（`index.html`）、localStorage に機微情報を置いていないか、`@anthropic-ai/sdk` の API キーがバンドルに入らないか（`grep -r "sk-ant" dist/ src/`）、`Info.plist` の権限説明文
+
+### 3. CI/CD
+`.github/workflows/*.yml` を前回から変更があったときだけ読む（`git log -1 --format=%cs -- .github/workflows`）。確認観点：
+- action は SHA 固定か／`permissions` は最小か／`pull_request_target` を使っていないか
+- 直近の main の run が全部成功か：`gh run list --branch main --limit 6 --json name,conclusion`
+- 改善案（例：iOS ビルドの CI 化、キャッシュ、所要時間）は**提案だけ**。ワークフローを変えるときはユーザー確認
+
+### 4. シミュレーター検証
+1. `npm run build && npx cap sync ios`
+2. iOS Simulator の `attach`（ユーザーが見る前提なら先に）→ `build` ツールで `ios/App/App.xcodeproj`（scheme `App`）をビルド → `launch`（bundle id `com.yuim.dietapp`）
+3. ペルソナごとのシナリオを1本ずつ実行。各シナリオで **問題が出た画面だけ** スクリーンショット。合否を1行で記録
+4. Web 側は `npm run test:e2e` で代用確認（シミュレーターで再現しない不具合の切り分け用）
+- HealthKit の実データは Personal Team では検証不可。そこは「未検証」と明記してスキップ
+
+### 5. 改善（上位3件まで）
+- 優先度：セキュリティ（高・中） > シミュレーターで再現した不具合 > ペルソナのつまずき > CI 改善
+- 1件ずつ：修正 → `npm run typecheck && npm test`（UI 変更は `npm run test:e2e` も）→ 必要ならシミュレーターで該当シナリオだけ再確認
+- 修正にはテストを足す（`src/__tests__/` または `e2e/`）
+- コミットはファイル名を指定して `git add`。push・PR 作成・マージは**ユーザー確認後**
+
+### 6. 記録
+`docs/improvement-log.md` の**先頭**に追記（20行以内）：
+```
+## YYYY-MM-DD
+- セキュリティ: SAST n件 / DAST 合否 / Dependabot PR n件・alert n件 / audit
+- CI/CD: 直近 run の状態、提案
+- シミュレーター: ペルソナ別 ○/× （× は1行で理由）
+- 対応: 直したもの（コミット短縮ハッシュ）
+- 次回候補: 残りを1行ずつ
+```
+
+### 7. 報告
+ユーザーには「対応したこと／未対応・次回候補／ユーザーの判断が要るもの（マージ・push・ワークフロー変更）」だけを短く伝え、最後に push と PR 作成の可否を1つの質問で聞く。
