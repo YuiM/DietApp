@@ -13,6 +13,8 @@
   color: var(--text);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
+  /* 入力欄・日付ピッカー・スクロールバーなどの標準部品もダークモードに合わせる */
+  color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
