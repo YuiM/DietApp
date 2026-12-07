@@ -204,3 +204,17 @@ test('セット登録でワンタップ記録し、週の振り返りに反映�
   await expect(review).toBeVisible()
   await expect(review.locator('.streak-num')).toHaveText('1')
 })
+
+test('ダークモードでは背景も入力欄も暗くなる', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await blockExternal(page)
+  await page.goto('/')
+  const styles = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement)
+    const input = getComputedStyle(document.querySelector('input')!)
+    return { bg: root.backgroundColor, scheme: root.colorScheme, inputBg: input.backgroundColor }
+  })
+  expect(styles.scheme).toContain('dark')
+  expect(styles.bg).toBe('rgb(15, 20, 18)')
+  expect(styles.inputBg).not.toBe('rgb(255, 255, 255)')
+})
