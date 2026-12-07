@@ -15,7 +15,7 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 
 ## ルール
 - リポジトリは公開（YuiM/DietApp）。push は公開と同じ。秘密情報・個人情報をコミットしない
-- main はブランチ保護済み（PR 必須・CI/CodeQL/DAST 合格必須）。作業前にブランチを切り、PR で反映。push・PR 作成は確認なしで行い、マージはユーザーが「マージ」と言ったときだけ
+- main はブランチ保護済み（PR 必須・CI/CodeQL/DAST 合格必須）。作業前にブランチを切り、PR で反映。push・PR 作成は確認なしで行う。マージは、毎日の改善サイクル（`daily/` の PR）なら CI 合格後に確認なしで行い、それ以外の PR はユーザーが「マージ」と言ったときだけ
 - 作業フォルダーは他のセッションと共有することがある。`git add` はファイル名を指定する
 - 実機の HealthKit は有料 Apple Developer チームでの署名が必要
 - 返答は日本語で
@@ -26,4 +26,6 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 - 1つの機能・修正ごとにセッションを分ける
 
 ## 改善サイクル
-- ユーザーが「Go」と言ったら `.claude/skills/improve-cycle` スキルを実行（ペルソナ → セキュリティ → CI/CD → シミュレーター → 改善 → `docs/improvement-log.md` に記録）
+- 4つのアプリ共通の毎日の改善サイクルで回す：`/Users/yuichiromori/GitApp/CLAUDE.md` と共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）。定期実行は `gitapp-daily-improve`（毎日 9・12・16時）
+- ユーザーが「Go」と言ったら `daily-improve` を DietApp で1周回す。テストの中身（ペルソナ → セキュリティ → CI/CD → シミュレーター）は `.claude/skills/improve-cycle` の 1〜4
+- 次にやることは `docs/backlog.md`、毎回の結果は `docs/improvement-log.md`
