@@ -26,6 +26,6 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 - 1つの機能・修正ごとにセッションを分ける
 
 ## 改善サイクル
-- 4つのアプリ共通の毎日の改善サイクルで回す：`/Users/yuichiromori/GitApp/CLAUDE.md` と共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）。定期実行は `gitapp-daily-improve`（毎日 9・12・16時）
+- 4つのアプリ共通の毎日の改善サイクルで回す：`/Users/yuichiromori/GitApp/CLAUDE.md` と共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）。定期実行は `gitapp-daily-improve`（毎日1回。土曜は週の振り返りとスキルの改善。日程は共通 CLAUDE.md）
 - ユーザーが「Go」と言ったら `daily-improve` を DietApp で1周回す。テストの中身（ペルソナ → セキュリティ → CI/CD → シミュレーター）は `.claude/skills/improve-cycle` の 1〜4
 - 次にやることは `docs/backlog.md`、毎回の結果は `docs/improvement-log.md`
