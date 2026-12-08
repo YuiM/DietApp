@@ -7,6 +7,7 @@ import { weeklyReview } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
+import QuickLog from './QuickLog'
 import { todayText, weekText } from '../share'
 
 interface Props {
@@ -17,10 +18,11 @@ interface Props {
   exercises: ExerciseEntry[]
   activity: Record<string, DailyActivity>
   useActiveEnergy: boolean
+  setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
   onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, onNavigate }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, onNavigate }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -73,6 +75,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
             {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
           </p>
         )}
+        <QuickLog date={d} meals={meals} setMeals={setMeals} />
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>

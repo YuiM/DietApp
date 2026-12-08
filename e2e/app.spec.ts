@@ -71,6 +71,55 @@ test.describe('はじめて使う人の流れ', () => {
   })
 })
 
+test.describe('ホームのワンタップ記録', () => {
+  test('前回の食事・よく食べるものをホームから1タップで記録し、取り消せる', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+
+    // 昨日の「いまの時間帯の食事」を2品入れておく
+    await page.evaluate(() => {
+      const h = new Date().getHours()
+      const type = h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack'
+      const d = new Date()
+      d.setDate(d.getDate() - 1)
+      const y = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const meals = [
+        { id: 'y1', date: y, type, name: 'テスト定食', kcal: 600 },
+        { id: 'y2', date: y, type, name: 'テストみそ汁', kcal: 40 },
+      ]
+      localStorage.setItem('diet.meals', JSON.stringify(meals))
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+
+    const card = page.locator('.quick-log')
+    await card.getByRole('button', { name: /前回の.+と同じ/ }).click()
+    await expect(card.getByRole('status')).toContainText('640 kcal')
+    await expect(page.locator('.stats').first()).toContainText('640')
+    await expect(card.getByRole('button', { pressed: true })).toContainText('✓')
+
+    await card.getByRole('button', { name: '取り消す' }).click()
+    await expect(card.getByRole('status')).toHaveCount(0)
+    await expect(page.locator('.stats').first()).not.toContainText('640')
+
+    // 単品も1タップ
+    await card.getByRole('button', { name: /テストみそ汁（40 kcal）を記録/ }).click()
+    await tab(page, '食事').click()
+    await expect(page.locator('.list').getByText('テストみそ汁')).toBeVisible()
+  })
+
+  test('記録がまだない食事は、やり方の案内を出す', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await tab(page, 'ホーム').click()
+    await expect(page.locator('.quick-log')).toContainText('一度記録すると、次からここでワンタップで記録できます')
+  })
+})
+
 test.describe('LINE 共有', () => {
   test('体重は選んだときだけ文面に入り、LINE の共有 URL を開く', async ({ page }) => {
     await blockExternal(page)

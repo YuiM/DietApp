@@ -6,21 +6,9 @@ import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
 import BarcodeCard from './BarcodeCard'
 import { imagePreviewUrl } from '../imagePreview'
+import { mealTypeAt, mealTypes } from '../quickLog'
 
-const mealTypes: { id: MealType; label: string }[] = [
-  { id: 'breakfast', label: '朝食' },
-  { id: 'lunch', label: '昼食' },
-  { id: 'dinner', label: '夕食' },
-  { id: 'snack', label: '間食' },
-]
-
-function defaultMealType(): MealType {
-  const h = new Date().getHours()
-  if (h < 10) return 'breakfast'
-  if (h < 15) return 'lunch'
-  if (h < 21) return 'dinner'
-  return 'snack'
-}
+const defaultMealType = () => mealTypeAt(new Date().getHours())
 
 interface Props {
   meals: MealEntry[]
