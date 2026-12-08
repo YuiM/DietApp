@@ -213,3 +213,13 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .code-form { display: flex; gap: 8px; }
 .code-form input { flex: 1; min-width: 0; }
 .code-form button { flex: none; }
+
+/* ホームのワンタップ記録 */
+.quick-log { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.quick-log h3 { margin: 0; font-size: 0.9rem; }
+.quick-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.quick-btn { display: flex; align-items: center; gap: 6px; min-height: 44px; text-align: left; }
+.quick-btn .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.quick-set { border-color: var(--accent); }
+.quick-done { display: flex; align-items: center; gap: 8px; margin: 0; }
+.quick-done .small-btn { min-height: 32px; white-space: nowrap; }
