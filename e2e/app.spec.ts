@@ -110,6 +110,60 @@ test.describe('ホームのワンタップ記録', () => {
     await expect(page.locator('.list').getByText('テストみそ汁')).toBeVisible()
   })
 
+  test('続けて押した分は「取り消す」でまとめて戻り、記録済みの候補には ✓ が付く（D-008）', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await page.evaluate(() => {
+      const h = new Date().getHours()
+      const type = h < 10 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack'
+      const d = new Date()
+      d.setDate(d.getDate() - 1)
+      const y = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      localStorage.setItem('diet.meals', JSON.stringify([{ id: 'y1', date: y, type, name: 'テストヨーグルト', kcal: 77 }]))
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+
+    const card = page.locator('.quick-log')
+    await card.getByRole('button', { name: /テストヨーグルト（77 kcal）を記録$/ }).click()
+    await card.getByRole('button', { name: /テストヨーグルト（77 kcal）を記録（今日は記録済み）/ }).click()
+    await expect(card.getByRole('status')).toContainText('続けて2件')
+    await expect(page.locator('.stats').first()).toContainText('154')
+    await card.getByRole('button', { name: '2件とも取り消す' }).click()
+    await expect(card.getByRole('status')).toHaveCount(0)
+    await expect(page.locator('.stats').first()).not.toContainText('77')
+    await expect(card.getByRole('button', { name: /テストヨーグルト（77 kcal）を記録$/ })).toBeVisible()
+  })
+
+  test('体重がまだなくても、セットと運動をホームから1タップで記録できる（D-009・D-007）', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.evaluate(() => {
+      const d = new Date()
+      d.setDate(d.getDate() - 1)
+      const y = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      localStorage.setItem('diet.presets', JSON.stringify([{ id: 'p1', name: 'いつもの朝', items: [{ name: 'パン', kcal: 200 }, { name: '牛乳', kcal: 130 }] }]))
+      localStorage.setItem('diet.exercises', JSON.stringify([{ id: 'e1', date: y, name: 'テスト散歩', minutes: 25, kcal: 90 }]))
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+    await expect(page.getByText('まずは今日の体重を記録しましょう。')).toBeVisible()
+
+    const card = page.locator('.quick-log')
+    await card.getByRole('button', { name: /セット「いつもの朝」（330 kcal）を記録/ }).click()
+    await expect(card.getByRole('status')).toContainText('330 kcal')
+    await card.getByRole('button', { name: /運動にテスト散歩（25分・90 kcal）を記録/ }).click()
+    await expect(card.getByRole('status')).toContainText('テスト散歩 25分')
+    await expect(page.getByText('摂取 330 kcal・運動 +90 kcal')).toBeVisible()
+
+    await tab(page, '運動').click()
+    await expect(page.locator('.list').getByText('テスト散歩')).toHaveCount(1) // 今日の分（昨日の分は前の日）
+    await tab(page, 'ホーム').click()
+    await expect(card.getByRole('button', { name: /テスト散歩.*（今日は記録済み）/ })).toBeVisible()
+  })
+
   test('記録がまだない食事は、やり方の案内を出す', async ({ page }) => {
     await blockExternal(page)
     await register(page)

@@ -1,39 +1,87 @@
 import { useState } from 'react'
-import type { MealEntry, MealType } from '../types'
+import type { ExerciseEntry, MealEntry, MealPreset, MealType } from '../types'
 import { newId } from '../storage'
-import { loggedTypes, mealLabel, mealTypeAt, mealTypes, quickSuggestions, type QuickItem } from '../quickLog'
+import {
+  loggedNames,
+  loggedTypes,
+  mealLabel,
+  mealTypeAt,
+  mealTypes,
+  quickExercises,
+  quickSuggestions,
+  type QuickExercise,
+  type QuickItem,
+} from '../quickLog'
 
 interface Props {
   date: string
   meals: MealEntry[]
   setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
+  presets: MealPreset[]
+  exercises: ExerciseEntry[]
+  setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
 }
+
+/** ホームに出すセットの数 */
+const PRESET_LIMIT = 3
 
 const itemsText = (items: QuickItem[]) =>
   items.length > 3 ? `${items.slice(0, 3).map((i) => i.name).join('・')} ほか${items.length - 3}品` : items.map((i) => i.name).join('・')
 
-/** ホームから、いまの食事をワンタップで記録する（食事タブを開かずに済ませる） */
-export default function QuickLog({ date, meals, setMeals }: Props) {
+const sumKcal = (items: { kcal: number }[]) => items.reduce((s, i) => s + i.kcal, 0)
+
+/** 直前に記録したもの。続けて押した分は足していき、「取り消す」でまとめて戻す */
+interface Added {
+  mealIds: string[]
+  exerciseIds: string[]
+  count: number
+  text: string
+}
+
+/** ホームから、いまの食事と運動をワンタップで記録する（食事・運動タブを開かずに済ませる） */
+export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises }: Props) {
   const [type, setType] = useState<MealType>(() => mealTypeAt(new Date().getHours()))
-  const [added, setAdded] = useState<{ ids: string[]; text: string } | null>(null)
+  const [added, setAdded] = useState<Added | null>(null)
 
   const done = loggedTypes(meals, date)
+  const names = loggedNames(meals, type, date)
   const { lastSet, frequent } = quickSuggestions(meals, type, date)
+  const shownPresets = presets.slice(0, PRESET_LIMIT)
+  const exerciseItems = quickExercises(exercises, date)
+  const exercisedToday = new Set(exercises.filter((e) => e.date === date).map((e) => e.name))
   const label = mealLabel(type)
+  const lastSetDone = lastSet !== null && lastSet.items.every((i) => names.has(i.name))
 
-  const add = (items: QuickItem[], text: string) => {
+  const remember = (ids: { mealIds?: string[]; exerciseIds?: string[] }, text: string) =>
+    setAdded((prev) => ({
+      mealIds: [...(prev?.mealIds ?? []), ...(ids.mealIds ?? [])],
+      exerciseIds: [...(prev?.exerciseIds ?? []), ...(ids.exerciseIds ?? [])],
+      count: (prev?.count ?? 0) + 1,
+      text,
+    }))
+
+  const addMeal = (items: QuickItem[], text: string) => {
     const entries = items.map((i) => ({ id: newId(), date, type, name: i.name, kcal: i.kcal }))
     setMeals((prev) => [...prev, ...entries])
-    const kcal = items.reduce((s, i) => s + i.kcal, 0)
-    setAdded({ ids: entries.map((e) => e.id), text: `${label}に「${text}」を記録しました（${kcal.toLocaleString()} kcal）` })
+    remember({ mealIds: entries.map((e) => e.id) }, `${label}に「${text}」を記録しました（${sumKcal(items).toLocaleString()} kcal）`)
+  }
+
+  const addExercise = (x: QuickExercise) => {
+    const entry = { id: newId(), date, name: x.name, minutes: x.minutes, kcal: x.kcal }
+    setExercises((prev) => [...prev, entry])
+    remember({ exerciseIds: [entry.id] }, `運動に「${x.name} ${x.minutes}分」を記録しました（${x.kcal.toLocaleString()} kcal）`)
   }
 
   const undo = () => {
     if (!added) return
-    const ids = new Set(added.ids)
-    setMeals((prev) => prev.filter((m) => !ids.has(m.id)))
+    const mealIds = new Set(added.mealIds)
+    const exerciseIds = new Set(added.exerciseIds)
+    if (mealIds.size) setMeals((prev) => prev.filter((m) => !mealIds.has(m.id)))
+    if (exerciseIds.size) setExercises((prev) => prev.filter((e) => !exerciseIds.has(e.id)))
     setAdded(null)
   }
+
+  const nothingToShow = !lastSet && shownPresets.length === 0 && frequent.length === 0
 
   return (
     <div className="quick-log">
@@ -56,30 +104,80 @@ export default function QuickLog({ date, meals, setMeals }: Props) {
         ))}
       </div>
       {lastSet && (
-        <button type="button" className="quick-btn quick-set" onClick={() => add(lastSet.items, itemsText(lastSet.items))}>
+        <button type="button" className="quick-btn quick-set" onClick={() => addMeal(lastSet.items, itemsText(lastSet.items))}>
           <span className="grow">
             ↻ 前回の{label}と同じ
             <span className="muted small"> {itemsText(lastSet.items)}</span>
+            {lastSetDone && <span className="quick-logged"> ✓ 今日は記録済み</span>}
           </span>
           <span>{lastSet.kcal.toLocaleString()} kcal</span>
         </button>
       )}
-      {frequent.length > 0 ? (
+      {shownPresets.map((p) => (
+        <button
+          type="button"
+          key={p.id}
+          className="quick-btn quick-set"
+          onClick={() => addMeal(p.items, p.name)}
+          aria-label={`${label}にセット「${p.name}」（${sumKcal(p.items)} kcal）を記録`}
+        >
+          <span className="grow">
+            ⭐ {p.name}
+            <span className="muted small"> {itemsText(p.items)}</span>
+          </span>
+          <span>{sumKcal(p.items).toLocaleString()} kcal</span>
+        </button>
+      ))}
+      {frequent.length > 0 && (
         <div className="quick-items">
-          {frequent.map((i) => (
-            <button type="button" key={i.name} className="quick-btn" onClick={() => add([i], i.name)} aria-label={`${label}に${i.name}（${i.kcal} kcal）を記録`}>
-              <span className="grow">＋ {i.name}</span>
-              <span className="muted small">{i.kcal.toLocaleString()}</span>
-            </button>
-          ))}
+          {frequent.map((i) => {
+            const logged = names.has(i.name)
+            return (
+              <button
+                type="button"
+                key={i.name}
+                className="quick-btn"
+                onClick={() => addMeal([i], i.name)}
+                aria-label={`${label}に${i.name}（${i.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+              >
+                <span className="grow">{logged ? '✓' : '＋'} {i.name}</span>
+                <span className="muted small">{i.kcal.toLocaleString()}</span>
+              </button>
+            )
+          })}
         </div>
-      ) : (
-        <p className="hint">{label}を一度記録すると、次からここでワンタップで記録できます。</p>
+      )}
+      {nothingToShow && <p className="hint">{label}を一度記録すると、次からここでワンタップで記録できます。</p>}
+      {exerciseItems.length > 0 && (
+        <div className="quick-items" role="group" aria-label="運動">
+          {exerciseItems.map((x) => {
+            const logged = exercisedToday.has(x.name)
+            return (
+              <button
+                type="button"
+                key={x.name}
+                className="quick-btn"
+                onClick={() => addExercise(x)}
+                aria-label={`運動に${x.name}（${x.minutes}分・${x.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+              >
+                <span className="grow">
+                  {logged ? '✓' : '🏃'} {x.name} <span className="muted small">{x.minutes}分</span>
+                </span>
+                <span className="muted small">消費 {x.kcal.toLocaleString()}</span>
+              </button>
+            )
+          })}
+        </div>
       )}
       {added && (
         <p className="notice quick-done" role="status">
-          <span className="grow">{added.text}</span>
-          <button type="button" className="small-btn" onClick={undo}>取り消す</button>
+          <span className="grow">
+            {added.count > 1 && `続けて${added.count}件を記録しました。最後：`}
+            {added.text}
+          </span>
+          <button type="button" className="small-btn" onClick={undo}>
+            {added.count > 1 ? `${added.count}件とも取り消す` : '取り消す'}
+          </button>
         </p>
       )}
     </div>

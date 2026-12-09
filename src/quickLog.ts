@@ -1,4 +1,4 @@
-import type { MealEntry, MealType } from './types'
+import type { ExerciseEntry, MealEntry, MealType } from './types'
 import { addDays } from './storage'
 
 /** ホームからワンタップで記録するための候補（食事タブを開かずに済ませる） */
@@ -72,4 +72,37 @@ export function quickSuggestions(meals: MealEntry[], type: MealType, date: strin
 /** その日にどの食事を記録したか */
 export function loggedTypes(meals: MealEntry[], date: string): Set<MealType> {
   return new Set(meals.filter((m) => m.date === date).map((m) => m.type))
+}
+
+/** その日、その区分で記録済みの食べ物の名前（候補に「記録済み」を出すため） */
+export function loggedNames(meals: MealEntry[], type: MealType, date: string): Set<string> {
+  return new Set(meals.filter((m) => m.date === date && m.type === type).map((m) => m.name))
+}
+
+export interface QuickExercise {
+  name: string
+  minutes: number
+  kcal: number
+}
+
+/**
+ * ホームからワンタップで記録する運動の候補。直近 FREQUENT_DAYS 日（今日を含む）の回数順、同数なら新しい順。
+ * 時間と kcal は、その種目を最後に記録したときの値（「前回と同じ」）
+ */
+export function quickExercises(exercises: ExerciseEntry[], date: string, limit = 2): QuickExercise[] {
+  const since = addDays(date, -FREQUENT_DAYS)
+  const stats = new Map<string, { count: number; last: string; order: number; minutes: number; kcal: number }>()
+  exercises.forEach((e, order) => {
+    if (e.date < since || e.date > date) return
+    const s = stats.get(e.name)
+    if (!s) stats.set(e.name, { count: 1, last: e.date, order, minutes: e.minutes, kcal: e.kcal })
+    else {
+      s.count++
+      if (e.date >= s.last) Object.assign(s, { last: e.date, order, minutes: e.minutes, kcal: e.kcal })
+    }
+  })
+  return [...stats]
+    .sort(([, a], [, b]) => b.count - a.count || b.last.localeCompare(a.last) || b.order - a.order)
+    .slice(0, limit)
+    .map(([name, s]) => ({ name, minutes: s.minutes, kcal: s.kcal }))
 }

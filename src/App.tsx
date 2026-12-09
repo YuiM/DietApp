@@ -137,6 +137,8 @@ export default function App() {
         activity={activity}
         useActiveEnergy={health.enabled && health.useActiveEnergy}
         setMeals={setMeals}
+        presets={presets}
+        setExercises={setExercises}
         onNavigate={setTab}
       />
     )

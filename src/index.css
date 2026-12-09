@@ -221,5 +221,6 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-btn { display: flex; align-items: center; gap: 6px; min-height: 44px; text-align: left; }
 .quick-btn .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .quick-set { border-color: var(--accent); }
+.quick-logged { color: var(--accent); font-size: 0.8rem; white-space: nowrap; }
 .quick-done { display: flex; align-items: center; gap: 8px; margin: 0; }
 .quick-done .small-btn { min-height: 32px; white-space: nowrap; }
