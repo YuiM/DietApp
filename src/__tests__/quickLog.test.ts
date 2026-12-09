@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { loggedTypes, mealTypeAt, quickSuggestions } from '../quickLog'
-import type { MealEntry, MealType } from '../types'
+import { loggedNames, loggedTypes, mealTypeAt, quickExercises, quickSuggestions } from '../quickLog'
+import type { ExerciseEntry, MealEntry, MealType } from '../types'
 
 let n = 0
 const m = (date: string, type: MealType, name: string, kcal: number): MealEntry => ({ id: String(n++), date, type, name, kcal })
@@ -70,5 +70,39 @@ describe('loggedTypes', () => {
   it('その日に記録した食事の区分', () => {
     const meals = [m('2026-12-08', 'breakfast', 'a', 1), m('2026-12-08', 'snack', 'b', 1), m('2026-12-07', 'lunch', 'c', 1)]
     expect([...loggedTypes(meals, '2026-12-08')].sort()).toEqual(['breakfast', 'snack'])
+  })
+})
+
+describe('loggedNames', () => {
+  it('その日・その区分で記録済みの名前だけ', () => {
+    const meals = [m('2026-12-08', 'lunch', 'そば', 1), m('2026-12-08', 'dinner', 'カレー', 1), m('2026-12-07', 'lunch', 'うどん', 1)]
+    expect([...loggedNames(meals, 'lunch', '2026-12-08')]).toEqual(['そば'])
+  })
+})
+
+describe('quickExercises', () => {
+  const today = '2026-12-08'
+  const x = (date: string, name: string, minutes: number, kcal: number): ExerciseEntry => ({ id: String(n++), date, name, minutes, kcal })
+
+  it('回数順・同数なら新しい順。時間と kcal は最後に記録した値', () => {
+    const list = [
+      x('2026-12-01', 'ウォーキング', 20, 80),
+      x('2026-12-05', 'ウォーキング', 30, 120),
+      x('2026-12-06', '筋トレ', 15, 60),
+      x('2026-12-07', 'ヨガ', 40, 100),
+    ]
+    expect(quickExercises(list, today)).toEqual([
+      { name: 'ウォーキング', minutes: 30, kcal: 120 },
+      { name: 'ヨガ', minutes: 40, kcal: 100 },
+    ])
+  })
+
+  it('30日より前・未来の記録は数えない。今日の分は数える', () => {
+    const list = [x('2026-11-01', '古い', 10, 10), x('2026-12-09', '明日', 10, 10), x(today, 'ジョギング', 20, 200)]
+    expect(quickExercises(list, today, 5).map((e) => e.name)).toEqual(['ジョギング'])
+  })
+
+  it('記録がなければ空', () => {
+    expect(quickExercises([], today)).toEqual([])
   })
 })

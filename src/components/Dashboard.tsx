@@ -1,4 +1,4 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from '../types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
@@ -19,10 +19,12 @@ interface Props {
   activity: Record<string, DailyActivity>
   useActiveEnergy: boolean
   setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
+  presets: MealPreset[]
+  setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
   onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, onNavigate }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -30,12 +32,24 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const fromHealth = useActiveEnergy && todayActivity?.activeKcal != null
   const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
+  const quickLog = (
+    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} />
+  )
+
   if (currentWeight === null) {
+    // 体重がまだなくても、食事と運動はホームから記録できるようにする（D-009）
     return (
-      <div className="card empty">
-        <p>まずは今日の体重を記録しましょう。</p>
-        <button className="primary" onClick={() => onNavigate('weight')}>体重を記録</button>
-      </div>
+      <>
+        <div className="card empty">
+          <p>まずは今日の体重を記録しましょう。</p>
+          <button className="primary" onClick={() => onNavigate('weight')}>体重を記録</button>
+        </div>
+        <section className="card">
+          <h2>今日の記録</h2>
+          <p className="hint">摂取 {eaten.toLocaleString()} kcal・運動 +{burned.toLocaleString()} kcal（残りのカロリーは体重を記録すると出ます）</p>
+          {quickLog}
+        </section>
+      </>
     )
   }
 
@@ -75,7 +89,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
             {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
           </p>
         )}
-        <QuickLog date={d} meals={meals} setMeals={setMeals} />
+        {quickLog}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>
