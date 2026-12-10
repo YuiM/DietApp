@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loggedNames, loggedTypes, mealTypeAt, quickExercises, quickSuggestions } from '../quickLog'
+import { loggedNames, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
 import type { ExerciseEntry, MealEntry, MealType } from '../types'
 
 let n = 0
@@ -10,6 +10,49 @@ describe('mealTypeAt', () => {
     expect([6, 9, 10, 14, 15, 20, 21, 23].map(mealTypeAt)).toEqual([
       'breakfast', 'breakfast', 'lunch', 'lunch', 'dinner', 'dinner', 'snack', 'snack',
     ])
+  })
+
+  it('深夜（0〜3時）は朝食ではなく間食', () => {
+    expect([0, 3, 4].map(mealTypeAt)).toEqual(['snack', 'snack', 'breakfast'])
+  })
+})
+
+describe('suggestedMealType（少し遅れた食事の猶予）', () => {
+  const none = new Set<MealType>()
+  it('21時以降でも、夕食がまだなら夕食。記録済みなら間食', () => {
+    expect(suggestedMealType(22, none)).toBe('dinner')
+    expect(suggestedMealType(23, new Set<MealType>(['dinner']))).toBe('snack')
+  })
+  it('15時台は昼食がまだなら昼食、16時からは夕食', () => {
+    expect(suggestedMealType(15, none)).toBe('lunch')
+    expect(suggestedMealType(15, new Set<MealType>(['lunch']))).toBe('dinner')
+    expect(suggestedMealType(16, none)).toBe('dinner')
+  })
+  it('朝食は抜く人が多いので猶予なし。深夜は間食のまま', () => {
+    expect(suggestedMealType(10, none)).toBe('lunch')
+    expect(suggestedMealType(1, none)).toBe('snack')
+  })
+})
+
+describe('rankPresets（セットを区分ごとに出し分ける）', () => {
+  const today = '2026-12-10'
+  const morning = { id: 'a', items: [{ name: 'パン' }, { name: '牛乳' }] }
+  const night = { id: 'b', items: [{ name: 'ビール' }, { name: '枝豆' }] }
+  const fresh = { id: 'c', items: [{ name: '新しいもの' }] }
+  const meals = [
+    m('2026-12-09', 'breakfast', 'パン', 200),
+    m('2026-12-08', 'breakfast', '牛乳', 130),
+    m('2026-12-09', 'dinner', 'ビール', 140),
+    m('2026-10-01', 'dinner', 'パン', 200), // 30日より前は数えない
+  ]
+  it('この区分でよく食べるセットが先。ほかの区分のセットは後ろ、未使用は登録順で間', () => {
+    const ids = (t: MealType) => rankPresets([morning, night, fresh], meals, t, today).map((p) => p.id)
+    expect(ids('breakfast')).toEqual(['a', 'c', 'b'])
+    expect(ids('dinner')).toEqual(['b', 'c', 'a'])
+    expect(ids('lunch')).toEqual(['c', 'b', 'a'])
+  })
+  it('記録がなければ登録順', () => {
+    expect(rankPresets([morning, night, fresh], [], 'lunch', today).map((p) => p.id)).toEqual(['a', 'b', 'c'])
   })
 })
 

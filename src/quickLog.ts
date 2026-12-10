@@ -14,10 +14,24 @@ export const mealLabel = (t: MealType) => mealTypes.find((m) => m.id === t)!.lab
 
 /** いまの時刻に合う食事の区分 */
 export function mealTypeAt(hour: number): MealType {
+  if (hour < 4) return 'snack' // 深夜（0〜3時）は朝食ではなく間食
   if (hour < 10) return 'breakfast'
   if (hour < 15) return 'lunch'
   if (hour < 21) return 'dinner'
   return 'snack'
+}
+
+/**
+ * 最初に選ぶ食事の区分。時計どおりの区分に、少し遅れた食事の猶予を足す（D-007 第3段階）：
+ * - 21時以降でも、今日の夕食がまだなら「夕食」（夜遅い夕食が間食に入らないように）
+ * - 15時台でも、今日の昼食がまだなら「昼食」
+ * 朝食は抜く人が多いので猶予を付けない
+ */
+export function suggestedMealType(hour: number, done: Set<MealType>): MealType {
+  const base = mealTypeAt(hour)
+  if (base === 'snack' && hour >= 21 && !done.has('dinner')) return 'dinner'
+  if (base === 'dinner' && hour < 16 && !done.has('lunch')) return 'lunch'
+  return base
 }
 
 export interface QuickItem {
@@ -105,4 +119,31 @@ export function quickExercises(exercises: ExerciseEntry[], date: string, limit =
     .sort(([, a], [, b]) => b.count - a.count || b.last.localeCompare(a.last) || b.order - a.order)
     .slice(0, limit)
     .map(([name, s]) => ({ name, minutes: s.minutes, kcal: s.kcal }))
+}
+
+/**
+ * セットを、いま選んでいる区分に合う順に並べる（D-007 第3段階）。
+ * 1. この区分で直近 FREQUENT_DAYS 日に食べた回数（セットの品ごとの合計）が多い順
+ * 2. 同じなら、ほかの区分で食べた回数が少ない順（朝のセットは夕食では後ろへ）
+ * 3. それも同じなら登録順
+ */
+export function rankPresets<P extends { items: { name: string }[] }>(
+  presets: P[],
+  meals: MealEntry[],
+  type: MealType,
+  date: string,
+): P[] {
+  const since = addDays(date, -FREQUENT_DAYS)
+  const here = new Map<string, number>()
+  const other = new Map<string, number>()
+  for (const m of meals) {
+    if (m.date < since || m.date > date) continue
+    const map = m.type === type ? here : other
+    map.set(m.name, (map.get(m.name) ?? 0) + 1)
+  }
+  const score = (p: P, map: Map<string, number>) => p.items.reduce((s, i) => s + (map.get(i.name) ?? 0), 0)
+  return presets
+    .map((p, i) => ({ p, i, here: score(p, here), other: score(p, other) }))
+    .sort((a, b) => b.here - a.here || a.other - b.other || a.i - b.i)
+    .map((x) => x.p)
 }
