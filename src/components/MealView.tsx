@@ -6,9 +6,7 @@ import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
 import BarcodeCard from './BarcodeCard'
 import { imagePreviewUrl } from '../imagePreview'
-import { mealTypeAt, mealTypes } from '../quickLog'
-
-const defaultMealType = () => mealTypeAt(new Date().getHours())
+import { loggedTypes, mealTypes, suggestedMealType } from '../quickLog'
 
 interface Props {
   meals: MealEntry[]
@@ -25,7 +23,7 @@ const presetKcal = (p: MealPreset) => p.items.reduce((s, i) => s + i.kcal, 0)
 
 export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey, products, setProducts }: Props) {
   const [date, setDate] = useState(today())
-  const [type, setType] = useState<MealType>(defaultMealType())
+  const [type, setType] = useState<MealType>(() => suggestedMealType(new Date().getHours(), loggedTypes(meals, today())))
   const [name, setName] = useState('')
   const [kcal, setKcal] = useState('')
   const [picked, setPicked] = useState<string | null>(null)

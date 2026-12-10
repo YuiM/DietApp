@@ -9,6 +9,8 @@ import {
   mealTypes,
   quickExercises,
   quickSuggestions,
+  rankPresets,
+  suggestedMealType,
   type QuickExercise,
   type QuickItem,
 } from '../quickLog'
@@ -40,13 +42,20 @@ interface Added {
 
 /** ホームから、いまの食事と運動をワンタップで記録する（食事・運動タブを開かずに済ませる） */
 export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises }: Props) {
-  const [type, setType] = useState<MealType>(() => mealTypeAt(new Date().getHours()))
+  // 少し遅れた食事は前の区分を選ぶ（夜遅い夕食が間食にならないように）。そのときは理由を出す
+  const [initial] = useState(() => {
+    const hour = new Date().getHours()
+    const type = suggestedMealType(hour, loggedTypes(meals, date))
+    return { type, late: type !== mealTypeAt(hour) }
+  })
+  const [type, setType] = useState<MealType>(initial.type)
+  const [lateNote, setLateNote] = useState(initial.late)
   const [added, setAdded] = useState<Added | null>(null)
 
   const done = loggedTypes(meals, date)
   const names = loggedNames(meals, type, date)
   const { lastSet, frequent } = quickSuggestions(meals, type, date)
-  const shownPresets = presets.slice(0, PRESET_LIMIT)
+  const shownPresets = rankPresets(presets, meals, type, date).slice(0, PRESET_LIMIT)
   const exerciseItems = quickExercises(exercises, date)
   const exercisedToday = new Set(exercises.filter((e) => e.date === date).map((e) => e.name))
   const label = mealLabel(type)
@@ -96,6 +105,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
             onClick={() => {
               setType(t.id)
               setAdded(null)
+              setLateNote(false)
             }}
           >
             {done.has(t.id) ? '✓ ' : ''}
@@ -103,6 +113,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
           </button>
         ))}
       </div>
+      {lateNote && !done.has(type) && <p className="hint quick-late">今日の{label}がまだなので、{label}を選んでいます。</p>}
       {lastSet && (
         <button type="button" className="quick-btn quick-set" onClick={() => addMeal(lastSet.items, itemsText(lastSet.items))}>
           <span className="grow">
@@ -113,21 +124,25 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
           <span>{lastSet.kcal.toLocaleString()} kcal</span>
         </button>
       )}
-      {shownPresets.map((p) => (
-        <button
-          type="button"
-          key={p.id}
-          className="quick-btn quick-set"
-          onClick={() => addMeal(p.items, p.name)}
-          aria-label={`${label}にセット「${p.name}」（${sumKcal(p.items)} kcal）を記録`}
-        >
-          <span className="grow">
-            ⭐ {p.name}
-            <span className="muted small"> {itemsText(p.items)}</span>
-          </span>
-          <span>{sumKcal(p.items).toLocaleString()} kcal</span>
-        </button>
-      ))}
+      {shownPresets.map((p) => {
+        const logged = p.items.length > 0 && p.items.every((i) => names.has(i.name))
+        return (
+          <button
+            type="button"
+            key={p.id}
+            className="quick-btn quick-set"
+            onClick={() => addMeal(p.items, p.name)}
+            aria-label={`${label}にセット「${p.name}」（${sumKcal(p.items)} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+          >
+            <span className="grow">
+              ⭐ {p.name}
+              <span className="muted small"> {itemsText(p.items)}</span>
+              {logged && <span className="quick-logged"> ✓ 今日は記録済み</span>}
+            </span>
+            <span>{sumKcal(p.items).toLocaleString()} kcal</span>
+          </button>
+        )
+      })}
       {frequent.length > 0 && (
         <div className="quick-items">
           {frequent.map((i) => {

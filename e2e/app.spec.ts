@@ -73,6 +73,8 @@ test.describe('はじめて使う人の流れ', () => {
 
 test.describe('ホームのワンタップ記録', () => {
   test('前回の食事・よく食べるものをホームから1タップで記録し、取り消せる', async ({ page }) => {
+    // 区分は時刻で変わるので、昼の12時に固定する（夜に流すと夕食の猶予が効くため）
+    await page.clock.setFixedTime(new Date(2026, 11, 10, 12, 0))
     await blockExternal(page)
     await register(page)
     await page.getByPlaceholder('例: 65.4').fill('70')
@@ -111,6 +113,7 @@ test.describe('ホームのワンタップ記録', () => {
   })
 
   test('続けて押した分は「取り消す」でまとめて戻り、記録済みの候補には ✓ が付く（D-008）', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 10, 12, 0)) // 区分を時刻に左右されないように
     await blockExternal(page)
     await register(page)
     await page.getByPlaceholder('例: 65.4').fill('70')
@@ -135,6 +138,38 @@ test.describe('ホームのワンタップ記録', () => {
     await expect(card.getByRole('status')).toHaveCount(0)
     await expect(page.locator('.stats').first()).not.toContainText('77')
     await expect(card.getByRole('button', { name: /テストヨーグルト（77 kcal）を記録$/ })).toBeVisible()
+  })
+
+  test('夜遅い夕食は「夕食」を選び、セットはその区分でよく食べる順に出る（D-007 第3段階）', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 10, 22, 30))
+    await blockExternal(page)
+    await register(page)
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'diet.presets',
+        JSON.stringify([
+          { id: 'p1', name: 'いつもの朝', items: [{ name: 'パン', kcal: 200 }] },
+          { id: 'p2', name: 'いつもの夜', items: [{ name: 'テスト鍋', kcal: 500 }] },
+        ]),
+      )
+      localStorage.setItem('diet.meals', JSON.stringify([{ id: 'y1', date: '2026-12-09', type: 'dinner', name: 'テスト鍋', kcal: 500 }]))
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+
+    const card = page.locator('.quick-log')
+    await expect(card.getByRole('button', { pressed: true })).toHaveText('夕食')
+    await expect(card).toContainText('今日の夕食がまだなので、夕食を選んでいます。')
+    // 夕食でよく使うセットが先
+    await expect(card.locator('.quick-set').first()).toContainText('いつもの夜')
+    await card.getByRole('button', { name: /セット「いつもの夜」/ }).click()
+    await expect(card.getByRole('status')).toContainText('夕食に「いつもの夜」を記録しました')
+    await expect(card).not.toContainText('がまだなので')
+    await expect(card.getByRole('button', { name: /セット「いつもの夜」.*（今日は記録済み）/ })).toBeVisible()
+
+    // 食事タブも夕食を選んでいない（記録済みなので、時刻どおり間食）
+    await tab(page, '食事').click()
+    await expect(page.locator('.segmented button.active').first()).toHaveText('間食')
   })
 
   test('体重がまだなくても、セットと運動をホームから1タップで記録できる（D-009・D-007）', async ({ page }) => {
