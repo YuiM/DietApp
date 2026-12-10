@@ -74,7 +74,7 @@ test.describe('はじめて使う人の流れ', () => {
 test.describe('ホームのワンタップ記録', () => {
   test('前回の食事・よく食べるものをホームから1タップで記録し、取り消せる', async ({ page }) => {
     // 区分は時刻で変わるので、昼の12時に固定する（夜に流すと夕食の猶予が効くため）
-    await page.clock.setFixedTime(new Date(2026, 11, 10, 12, 0))
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+09:00'))
     await blockExternal(page)
     await register(page)
     await page.getByPlaceholder('例: 65.4').fill('70')
@@ -113,7 +113,7 @@ test.describe('ホームのワンタップ記録', () => {
   })
 
   test('続けて押した分は「取り消す」でまとめて戻り、記録済みの候補には ✓ が付く（D-008）', async ({ page }) => {
-    await page.clock.setFixedTime(new Date(2026, 11, 10, 12, 0)) // 区分を時刻に左右されないように
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+09:00')) // 区分を時刻に左右されないように
     await blockExternal(page)
     await register(page)
     await page.getByPlaceholder('例: 65.4').fill('70')
@@ -141,7 +141,7 @@ test.describe('ホームのワンタップ記録', () => {
   })
 
   test('夜遅い夕食は「夕食」を選び、セットはその区分でよく食べる順に出る（D-007 第3段階）', async ({ page }) => {
-    await page.clock.setFixedTime(new Date(2026, 11, 10, 22, 30))
+    await page.clock.setFixedTime(new Date('2026-12-10T22:30:00+09:00'))
     await blockExternal(page)
     await register(page)
     await page.evaluate(() => {
