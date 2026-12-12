@@ -1,4 +1,4 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, SavedProduct, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, MealType, Profile, QuickPrefs, SavedProduct, WeightEntry } from './types'
 import { today } from './storage'
 
 export interface BackupData {
@@ -12,6 +12,7 @@ export interface BackupData {
   activity: Record<string, DailyActivity>
   presets?: MealPreset[]
   products?: Record<string, SavedProduct>
+  quickPrefs?: QuickPrefs
 }
 
 /** ファイルを共有シート (iOS) またはダウンロードで書き出す */
@@ -170,6 +171,28 @@ function parseProducts(v: unknown): Record<string, SavedProduct> | undefined {
   return out
 }
 
+const MEAL_TYPES = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+
+/** ワンタップ記録の候補の好み（ピン留め・外した候補）。区分ごとに件数を絞る */
+function parseQuickPrefs(v: unknown): QuickPrefs | undefined {
+  if (!isObj(v)) return undefined
+  const pinned: QuickPrefs['pinned'] = {}
+  const hidden: QuickPrefs['hidden'] = {}
+  const pinnedIn = isObj(v.pinned) ? v.pinned : {}
+  const hiddenIn = isObj(v.hidden) ? v.hidden : {}
+  for (const t of MEAL_TYPES as readonly MealType[]) {
+    const pins = list(pinnedIn[t], (i) => {
+      const name = str(i.name)
+      const kcal = numIn(i.kcal, 0, 20000)
+      return name === undefined || kcal === undefined ? null : { name, kcal }
+    }, 4)
+    if (pins.length) pinned[t] = pins
+    const names = Array.isArray(hiddenIn[t]) ? (hiddenIn[t] as unknown[]).slice(0, 1000).flatMap((n) => str(n) ?? []) : []
+    if (names.length) hidden[t] = names
+  }
+  return { pinned, hidden }
+}
+
 /**
  * バックアップを読み込む。ファイルの中身は信用せず、型と範囲を確かめた項目だけを取り出す
  * （壊れたデータで画面が落ちたり、想定外の項目が保存されたりしないように）
@@ -202,5 +225,6 @@ export async function readBackup(file: File): Promise<BackupData> {
     activity: parseActivity(data.activity),
     presets: Array.isArray(data.presets) ? list(data.presets, parsePreset, 1000) : undefined,
     products: parseProducts(data.products),
+    quickPrefs: parseQuickPrefs(data.quickPrefs),
   })
 }

@@ -1,4 +1,4 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, WeightEntry } from '../types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, QuickPrefs, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
@@ -20,11 +20,13 @@ interface Props {
   useActiveEnergy: boolean
   setMeals: (fn: (prev: MealEntry[]) => MealEntry[]) => void
   presets: MealPreset[]
+  quickPrefs: QuickPrefs
+  setQuickPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
   onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -33,7 +35,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
   const quickLog = (
-    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} />
+    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} />
   )
 
   if (currentWeight === null) {

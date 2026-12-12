@@ -199,6 +199,49 @@ test.describe('ホームのワンタップ記録', () => {
     await expect(card.getByRole('button', { name: /テスト散歩.*（今日は記録済み）/ })).toBeVisible()
   })
 
+  test('候補をピン留めすると先頭に出て、一度きりの外食は外せる。再読み込みしても残る（D-007 第4段階）', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-12T19:00:00+09:00'))
+    await blockExternal(page)
+    await register(page)
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'diet.meals',
+        JSON.stringify([
+          { id: 'a1', date: '2026-12-10', type: 'dinner', name: 'テストカレー', kcal: 700 },
+          { id: 'a2', date: '2026-12-11', type: 'dinner', name: 'テストカレー', kcal: 720 },
+          { id: 'a3', date: '2026-12-11', type: 'dinner', name: 'テスト宴会コース', kcal: 1500 },
+          { id: 'a4', date: '2026-12-09', type: 'dinner', name: 'テストサラダ', kcal: 100 },
+        ]),
+      )
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+
+    const card = page.locator('.quick-log')
+    await expect(card.getByRole('button', { pressed: true })).toHaveText('夕食')
+    await card.getByRole('button', { name: '候補を編集' }).click()
+    await card.getByRole('button', { name: 'テストサラダをピン留め' }).click()
+    await card.getByRole('button', { name: 'テスト宴会コースを候補から外す' }).click()
+    await card.getByRole('button', { name: '完了' }).click()
+
+    const items = card.locator('.quick-items').first().getByRole('button')
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toHaveAccessibleName(/ピン留めしたテストサラダ（100 kcal）を記録/)
+    await expect(card.locator('.quick-items').first()).not.toContainText('テスト宴会コース')
+
+    await page.reload()
+    await tab(page, 'ホーム').click()
+    await expect(card.locator('.quick-items').first().getByRole('button').first()).toContainText('📌 テストサラダ')
+    await card.getByRole('button', { name: /ピン留めしたテストサラダ/ }).click()
+    await expect(card.getByRole('status')).toContainText('夕食に「テストサラダ」を記録しました')
+
+    // 外した候補は戻せる。食事の記録そのものは残っている
+    await card.getByRole('button', { name: '候補を編集' }).click()
+    await card.getByRole('button', { name: '外した1件を戻す' }).click()
+    await card.getByRole('button', { name: '完了' }).click()
+    await expect(card.locator('.quick-items').first()).toContainText('テスト宴会コース')
+  })
+
   test('記録がまだない食事は、やり方の案内を出す', async ({ page }) => {
     await blockExternal(page)
     await register(page)

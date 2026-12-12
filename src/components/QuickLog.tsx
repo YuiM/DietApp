@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { ExerciseEntry, MealEntry, MealPreset, MealType } from '../types'
+import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from '../types'
 import { newId } from '../storage'
 import {
+  hideItem,
   loggedNames,
   loggedTypes,
   mealLabel,
@@ -11,6 +12,8 @@ import {
   quickSuggestions,
   rankPresets,
   suggestedMealType,
+  togglePin,
+  unhideAll,
   type QuickExercise,
   type QuickItem,
 } from '../quickLog'
@@ -22,6 +25,8 @@ interface Props {
   presets: MealPreset[]
   exercises: ExerciseEntry[]
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
+  prefs: QuickPrefs
+  setPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
 }
 
 /** ホームに出すセットの数 */
@@ -41,7 +46,7 @@ interface Added {
 }
 
 /** ホームから、いまの食事と運動をワンタップで記録する（食事・運動タブを開かずに済ませる） */
-export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises }: Props) {
+export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises, prefs, setPrefs }: Props) {
   // 少し遅れた食事は前の区分を選ぶ（夜遅い夕食が間食にならないように）。そのときは理由を出す
   const [initial] = useState(() => {
     const hour = new Date().getHours()
@@ -51,10 +56,12 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
   const [type, setType] = useState<MealType>(initial.type)
   const [lateNote, setLateNote] = useState(initial.late)
   const [added, setAdded] = useState<Added | null>(null)
+  const [editing, setEditing] = useState(false)
 
   const done = loggedTypes(meals, date)
   const names = loggedNames(meals, type, date)
-  const { lastSet, frequent } = quickSuggestions(meals, type, date)
+  const { lastSet, frequent } = quickSuggestions(meals, type, date, 4, prefs)
+  const hiddenCount = (prefs.hidden?.[type] ?? []).length
   const shownPresets = rankPresets(presets, meals, type, date).slice(0, PRESET_LIMIT)
   const exerciseItems = quickExercises(exercises, date)
   const exercisedToday = new Set(exercises.filter((e) => e.date === date).map((e) => e.name))
@@ -106,6 +113,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
               setType(t.id)
               setAdded(null)
               setLateNote(false)
+              setEditing(false)
             }}
           >
             {done.has(t.id) ? '✓ ' : ''}
@@ -143,7 +151,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
           </button>
         )
       })}
-      {frequent.length > 0 && (
+      {frequent.length > 0 && !editing && (
         <div className="quick-items">
           {frequent.map((i) => {
             const logged = names.has(i.name)
@@ -151,17 +159,67 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
               <button
                 type="button"
                 key={i.name}
-                className="quick-btn"
+                className={i.pinned ? 'quick-btn quick-pinned' : 'quick-btn'}
                 onClick={() => addMeal([i], i.name)}
-                aria-label={`${label}に${i.name}（${i.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+                aria-label={`${label}に${i.pinned ? 'ピン留めした' : ''}${i.name}（${i.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
               >
-                <span className="grow">{logged ? '✓' : '＋'} {i.name}</span>
+                <span className="grow">{logged ? '✓' : i.pinned ? '📌' : '＋'} {i.name}</span>
                 <span className="muted small">{i.kcal.toLocaleString()}</span>
               </button>
             )
           })}
         </div>
       )}
+      {editing && (
+        <ul className="quick-edit" aria-label={`${label}の候補を編集`}>
+          {frequent.map((i) => (
+            <li key={i.name}>
+              <span className="grow">
+                {i.name} <span className="muted small">{i.kcal.toLocaleString()} kcal</span>
+              </span>
+              <button
+                type="button"
+                className="small-btn"
+                aria-pressed={!!i.pinned}
+                aria-label={i.pinned ? `${i.name}のピン留めをやめる` : `${i.name}をピン留め`}
+                onClick={() => setPrefs((p) => togglePin(p, type, i))}
+              >
+                {i.pinned ? '📌 ピン留め中' : '📌 ピン留め'}
+              </button>
+              <button
+                type="button"
+                className="small-btn"
+                aria-label={`${i.name}を候補から外す`}
+                onClick={() => setPrefs((p) => hideItem(p, type, i.name))}
+              >
+                外す
+              </button>
+            </li>
+          ))}
+          {frequent.length === 0 && <li className="muted small">出している候補はありません。</li>}
+        </ul>
+      )}
+      {(frequent.length > 0 || hiddenCount > 0) && (
+        <div className="quick-edit-bar">
+          {editing && hiddenCount > 0 && (
+            <button type="button" className="small-btn" onClick={() => setPrefs((p) => unhideAll(p, type))}>
+              外した{hiddenCount}件を戻す
+            </button>
+          )}
+          <button
+            type="button"
+            className="small-btn"
+            aria-expanded={editing}
+            onClick={() => {
+              setEditing((e) => !e)
+              setAdded(null)
+            }}
+          >
+            {editing ? '完了' : '候補を編集'}
+          </button>
+        </div>
+      )}
+      {editing && <p className="hint">ピン留めした候補はいつも先頭に出ます。外しても記録は消えません。</p>}
       {nothingToShow && <p className="hint">{label}を一度記録すると、次からここでワンタップで記録できます。</p>}
       {exerciseItems.length > 0 && (
         <div className="quick-items" role="group" aria-label="運動">

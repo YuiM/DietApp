@@ -68,6 +68,16 @@ export interface MealPreset {
   items: { name: string; kcal: number }[]
 }
 
+/**
+ * ホームのワンタップ記録の候補の好み（D-007 第4段階）。区分ごとに
+ * - pinned：いつも先頭に出すもの（30日を過ぎても消えない。kcal はピン留めしたときの値）
+ * - hidden：候補から外したもの（一度きりの外食など）
+ */
+export interface QuickPrefs {
+  pinned: Partial<Record<MealType, { name: string; kcal: number }[]>>
+  hidden: Partial<Record<MealType, string[]>>
+}
+
 export interface ReminderItem {
   enabled: boolean
   time: string // HH:MM
