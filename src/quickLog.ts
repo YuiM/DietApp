@@ -1,4 +1,4 @@
-import type { ExerciseEntry, MealEntry, MealType } from './types'
+import type { ExerciseEntry, MealEntry, MealType, QuickPrefs } from './types'
 import { addDays } from './storage'
 
 /** ホームからワンタップで記録するための候補（食事タブを開かずに済ませる） */
@@ -37,6 +37,8 @@ export function suggestedMealType(hour: number, done: Set<MealType>): MealType {
 export interface QuickItem {
   name: string
   kcal: number
+  /** ピン留めした候補（いつも先頭） */
+  pinned?: boolean
 }
 
 export interface QuickSuggestions {
@@ -49,7 +51,18 @@ export interface QuickSuggestions {
 /** 何日前までの記録から「よく食べるもの」を数えるか */
 export const FREQUENT_DAYS = 30
 
-export function quickSuggestions(meals: MealEntry[], type: MealType, date: string, limit = 4): QuickSuggestions {
+/** 1つの区分にピン留めできる数 */
+export const PIN_LIMIT = 4
+
+export const emptyPrefs = (): QuickPrefs => ({ pinned: {}, hidden: {} })
+
+export function quickSuggestions(
+  meals: MealEntry[],
+  type: MealType,
+  date: string,
+  limit = 4,
+  prefs: QuickPrefs = emptyPrefs(),
+): QuickSuggestions {
   const since = addDays(date, -FREQUENT_DAYS)
   const past = meals.filter((m) => m.type === type && m.date < date)
 
@@ -75,12 +88,44 @@ export function quickSuggestions(meals: MealEntry[], type: MealType, date: strin
       }
     }
   })
-  const frequent = [...stats]
+  // ピン留めは先頭に（kcal は最後に記録した値があればそれ）。外したものとピン留めしたものは回数順から除く
+  const pins = (prefs.pinned?.[type] ?? []).slice(0, PIN_LIMIT)
+  const pinnedNames = new Set(pins.map((p) => p.name))
+  const hidden = new Set(prefs.hidden?.[type] ?? [])
+  const pinned = pins.map((p) => ({ name: p.name, kcal: stats.get(p.name)?.kcal ?? p.kcal, pinned: true }))
+  const ranked = [...stats]
+    .filter(([name]) => !pinnedNames.has(name) && !hidden.has(name))
     .sort(([, a], [, b]) => b.count - a.count || b.last.localeCompare(a.last) || b.order - a.order)
-    .slice(0, limit)
+    .slice(0, Math.max(0, limit - pinned.length))
     .map(([name, s]) => ({ name, kcal: s.kcal }))
 
-  return { lastSet, frequent }
+  return { lastSet, frequent: [...pinned, ...ranked] }
+}
+
+/** ピン留めする／外す（D-007 第4段階）。ピン留めすると「外した」からは戻す。上限を超えるときは古いピンから外す */
+export function togglePin(prefs: QuickPrefs, type: MealType, item: QuickItem): QuickPrefs {
+  const pins = prefs.pinned?.[type] ?? []
+  const next = pins.some((p) => p.name === item.name)
+    ? pins.filter((p) => p.name !== item.name)
+    : [...pins, { name: item.name, kcal: item.kcal }].slice(-PIN_LIMIT)
+  return {
+    pinned: { ...prefs.pinned, [type]: next },
+    hidden: { ...prefs.hidden, [type]: (prefs.hidden?.[type] ?? []).filter((n) => n !== item.name) },
+  }
+}
+
+/** 候補から外す（ピン留めも外す）。記録そのものは消さない */
+export function hideItem(prefs: QuickPrefs, type: MealType, name: string): QuickPrefs {
+  const hidden = prefs.hidden?.[type] ?? []
+  return {
+    pinned: { ...prefs.pinned, [type]: (prefs.pinned?.[type] ?? []).filter((p) => p.name !== name) },
+    hidden: { ...prefs.hidden, [type]: hidden.includes(name) ? hidden : [...hidden, name] },
+  }
+}
+
+/** この区分で外した候補をすべて戻す */
+export function unhideAll(prefs: QuickPrefs, type: MealType): QuickPrefs {
+  return { ...prefs, hidden: { ...prefs.hidden, [type]: [] } }
 }
 
 /** その日にどの食事を記録したか */

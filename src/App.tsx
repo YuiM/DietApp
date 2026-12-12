@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocalStorage } from './storage'
-import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, ReminderSettings, SavedProduct, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, QuickPrefs, ReminderSettings, SavedProduct, WeightEntry } from './types'
+import { emptyPrefs } from './quickLog'
 import { HEALTH_AUTH_VERSION, requestHealthAccess, saveWeightToHealth, syncHealth } from './health'
 import type { BackupData } from './backup'
 import Dashboard from './components/Dashboard'
@@ -35,6 +36,7 @@ export default function App() {
     useActiveEnergy: true,
   })
   const [presets, setPresets] = useLocalStorage<MealPreset[]>('diet.presets', [])
+  const [quickPrefs, setQuickPrefs] = useLocalStorage<QuickPrefs>('diet.quickPrefs', emptyPrefs())
   const [apiKey, setApiKey] = useLocalStorage<string>('diet.apiKey', '')
   const [products, setProducts] = useLocalStorage<Record<string, SavedProduct>>('diet.products', {})
   const [reminders, setReminders] = useLocalStorage<ReminderSettings>('diet.reminders', {
@@ -100,6 +102,7 @@ export default function App() {
     setActivity({})
     setHealth({ enabled: false, useActiveEnergy: true })
     setPresets([])
+    setQuickPrefs(emptyPrefs())
     setProducts({})
     setApiKey('')
     const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
@@ -115,6 +118,7 @@ export default function App() {
     setExercises(b.exercises)
     setActivity(b.activity)
     if (b.presets) setPresets(b.presets)
+    if (b.quickPrefs) setQuickPrefs(b.quickPrefs)
     if (b.products) setProducts(b.products)
   }
 
@@ -139,6 +143,8 @@ export default function App() {
         setMeals={setMeals}
         presets={presets}
         setExercises={setExercises}
+        quickPrefs={quickPrefs}
+        setQuickPrefs={setQuickPrefs}
         onNavigate={setTab}
       />
     )
@@ -199,7 +205,7 @@ export default function App() {
             <ReminderSection settings={reminders} setSettings={setReminders} />
             <AiSection apiKey={apiKey} setApiKey={setApiKey} />
             <DataSection
-              data={{ profile, weights, meals, exercises, activity, presets, products }}
+              data={{ profile, weights, meals, exercises, activity, presets, products, quickPrefs }}
               onImport={importBackup}
               onReset={resetAll}
             />

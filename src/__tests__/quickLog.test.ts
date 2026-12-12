@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loggedNames, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
+import { emptyPrefs, hideItem, loggedNames, PIN_LIMIT, togglePin, unhideAll, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
 import type { ExerciseEntry, MealEntry, MealType } from '../types'
 
 let n = 0
@@ -147,5 +147,52 @@ describe('quickExercises', () => {
 
   it('記録がなければ空', () => {
     expect(quickExercises([], today)).toEqual([])
+  })
+})
+
+describe('ピン留めと候補から外す（D-007 第4段階）', () => {
+  const day = '2026-12-12'
+  const meals = [
+    m('2026-12-10', 'dinner', 'カレー', 700),
+    m('2026-12-11', 'dinner', 'カレー', 720),
+    m('2026-12-11', 'dinner', 'ホテルのディナー', 1500),
+    m('2026-12-09', 'dinner', 'サラダ', 100),
+  ]
+
+  it('ピン留めは回数が少なくても先頭に出て、30日を過ぎても残る。kcal は最後に記録した値', () => {
+    let prefs = togglePin(emptyPrefs(), 'dinner', { name: 'サラダ', kcal: 100 })
+    prefs = togglePin(prefs, 'dinner', { name: '湯豆腐', kcal: 150 }) // 記録が残っていない
+    const { frequent } = quickSuggestions(meals, 'dinner', day, 4, prefs)
+    expect(frequent.map((i) => [i.name, i.kcal, !!i.pinned])).toEqual([
+      ['サラダ', 100, true],
+      ['湯豆腐', 150, true],
+      ['カレー', 720, false],
+      ['ホテルのディナー', 1500, false],
+    ])
+    // 別の区分には影響しない
+    expect(quickSuggestions(meals, 'lunch', day, 4, prefs).frequent).toEqual([])
+  })
+
+  it('もう一度押すとピン留めをやめる。上限を超えると古いピンから外れる', () => {
+    const one = togglePin(emptyPrefs(), 'dinner', { name: 'サラダ', kcal: 100 })
+    expect(togglePin(one, 'dinner', { name: 'サラダ', kcal: 100 }).pinned.dinner).toEqual([])
+    let many = emptyPrefs()
+    for (let i = 0; i <= PIN_LIMIT; i++) many = togglePin(many, 'dinner', { name: `品${i}`, kcal: i })
+    expect(many.pinned.dinner?.map((p) => p.name)).toEqual(['品1', '品2', '品3', '品4'])
+  })
+
+  it('外した候補は出さず、記録は消えない。戻すと出る。ピン留めすると外した状態は解ける', () => {
+    const hidden = hideItem(emptyPrefs(), 'dinner', 'ホテルのディナー')
+    expect(quickSuggestions(meals, 'dinner', day, 4, hidden).frequent.map((i) => i.name)).toEqual(['カレー', 'サラダ'])
+    expect(unhideAll(hidden, 'dinner').hidden.dinner).toEqual([])
+    const pinned = togglePin(hidden, 'dinner', { name: 'ホテルのディナー', kcal: 1500 })
+    expect(pinned.hidden.dinner).toEqual([])
+    // ピン留めしたものを外すとピンも外れる
+    expect(hideItem(pinned, 'dinner', 'ホテルのディナー').pinned.dinner).toEqual([])
+  })
+
+  it('保存された値が壊れていても落ちない', () => {
+    const broken = {} as ReturnType<typeof emptyPrefs>
+    expect(quickSuggestions(meals, 'dinner', day, 4, broken).frequent).toHaveLength(3)
   })
 })

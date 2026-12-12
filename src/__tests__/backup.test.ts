@@ -16,6 +16,16 @@ const valid = {
 }
 
 describe('readBackup', () => {
+  it('ワンタップ記録のピン留め・外した候補も読み、不正な値は取り除く（D-007 第4段階）', async () => {
+    const quickPrefs = {
+      pinned: { breakfast: [{ name: 'ヨーグルト', kcal: 90 }, { name: 'x', kcal: 'many' }], other: [{ name: 'y', kcal: 1 }] },
+      hidden: { dinner: ['ホテルのディナー', 3, null], snack: 'x' },
+    }
+    const b = await readBackup(file({ ...valid, quickPrefs }))
+    expect(b.quickPrefs).toEqual({ pinned: { breakfast: [{ name: 'ヨーグルト', kcal: 90 }] }, hidden: { dinner: ['ホテルのディナー'] } })
+    expect((await readBackup(file(valid))).quickPrefs).toBeUndefined()
+  })
+
   it('正しいバックアップはそのまま読める', async () => {
     const b = await readBackup(file(valid))
     expect(b.weights).toEqual(valid.weights)
