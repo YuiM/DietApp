@@ -1,0 +1,154 @@
+// ペルソナ5人（docs/personas.md）の通しシナリオを Web 版で流し、タップ数と ○/× を出す。
+// 無人の回（シミュレーターを操作できないとき）や週の振り返りで使う。外部への通信はすべて止める。
+// 使い方：npm run dev -- --port 5173 --strictPort を起動してから node scripts/persona-walkthrough.mjs
+// 失敗した場面のスクリーンショットは SHOT_DIR（既定は OS の一時フォルダ）に保存する
+import { chromium } from '@playwright/test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:5173/'
+const SHOT_DIR = process.env.SHOT_DIR ?? tmpdir()
+const out = []
+let failed = 0
+const browser = await chromium.launch()
+
+async function ctx(opts = {}) {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', ...opts })
+  const page = await c.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await page.route(/^https?:\/\/(?!localhost)/, (r) => r.abort())
+  let taps = 0
+  const tap = async (loc) => { taps++; await loc.click() }
+  return { c, page, errors, tap, taps: () => taps, reset: () => { taps = 0 } }
+}
+const tab = (page, name) => page.locator('.tabbar').getByRole('button', { name })
+async function register(t) {
+  const { page, tap } = t
+  await page.goto(BASE)
+  await tap(page.getByRole('button', { name: '女性' }))
+  await page.getByLabel('年齢').fill('30')
+  await page.getByLabel('身長 (cm)').fill('160')
+  await page.getByLabel('目標体重 (kg)').fill('52')
+  await tap(page.getByRole('button', { name: 'はじめる' }))
+}
+async function run(name, fn) {
+  const t = await ctx()
+  try {
+    const note = await fn(t)
+    out.push(`○ ${name}: ${note}${t.errors.length ? ` / console error ${t.errors.length}件: ${t.errors[0].slice(0, 80)}` : ''}`)
+  } catch (e) {
+    await t.page.screenshot({ path: join(SHOT_DIR, `persona-${name.slice(0, 2)}.png`), scale: 'css' })
+    failed++
+    out.push(`× ${name}: ${String(e.message).split('\n')[0].slice(0, 160)}`)
+  }
+  await t.c.close()
+}
+
+await run('P1 初心者', async (t) => {
+  const { page, tap } = t
+  await register(t)
+  const regTaps = t.taps(); t.reset()
+  await page.getByPlaceholder('例: 65.4').fill('58')
+  await tap(page.getByRole('button', { name: '記録する', exact: true }))
+  const wTaps = t.taps(); t.reset()
+  await tap(tab(page, '食事'))
+  await page.getByPlaceholder('料理名を入力して検索').fill('おにぎり')
+  const s = page.getByRole('list', { name: '食品の候補' })
+  await s.waitFor({ timeout: 3000 })
+  await tap(s.getByRole('button').first())
+  await tap(page.getByRole('button', { name: '追加する' }))
+  const mTaps = t.taps(); t.reset()
+  await tap(tab(page, 'ホーム'))
+  const txt = await page.locator('section', { has: page.getByRole('heading', { name: '今日のカロリー' }) }).innerText()
+  if (!/残り|あと/.test(txt)) throw new Error('今日の残りカロリーが見つからない: ' + txt.slice(0, 80))
+  // 21時以降に夕食を記録すると、ワンタップ欄は間食に切り替わる（仕様）
+  const ql = await page.locator('.quick-log').innerText().catch(() => '')
+  return `登録${regTaps}タップ・体重${wTaps}・初回の食事${mTaps}タップ（検索入力あり）。残りカロリー表示あり。ワンタップ欄に「おにぎり」${/おにぎり/.test(ql) ? 'あり' : 'なし（21時以降に夕食を記録すると間食に切り替わる）'}`
+})
+
+await run('P2 中級者', async (t) => {
+  const { page, tap } = t
+  await register(t)
+  // 昨日まで6日続けた記録と、20日分の体重の推移を入れておく（連続記録・予測の確認）
+  await page.evaluate(() => {
+    const ymd = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+    const w = [], m = [], ex = []
+    for (let i = 1; i <= 20; i++) w.push({ id: 'w' + i, date: ymd(i + 7), weightKg: 59 + i * 0.05 })
+    for (let i = 1; i <= 6; i++) w.push({ id: 'v' + i, date: ymd(i), weightKg: 59 - i * 0.01 })
+    for (let i = 1; i <= 6; i++) {
+      m.push({ id: 'm' + i, date: ymd(i), type: 'dinner', name: 'サラダ', kcal: 120 })
+      ex.push({ id: 'e' + i, date: ymd(i), name: 'ウォーキング', minutes: 30, kcal: 100 })
+    }
+    localStorage.setItem('diet.weights', JSON.stringify(w))
+    localStorage.setItem('diet.meals', JSON.stringify(m))
+    localStorage.setItem('diet.exercises', JSON.stringify(ex))
+  })
+  await page.reload()
+  t.reset()
+  const card = page.locator('.quick-log')
+  await tap(card.getByRole('button', { name: /運動に.*ウォーキング/ }).first())
+  const exTaps = t.taps()
+  const review = page.locator('section', { has: page.getByRole('heading', { name: 'この1週間の振り返り' }) })
+  const streak = await review.locator('.streak-num').innerText()
+  const weight = await page.locator('section', { has: page.getByRole('heading', { name: '体重' }) }).innerText()
+  if (streak !== '7') throw new Error('連続記録が7にならない: ' + streak)
+  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+})
+
+await run('P3 ヘルスケア', async (t) => {
+  const { page, tap } = t
+  await register(t)
+  await tap(tab(page, '設定'))
+  const body = await page.locator('main, body').first().innerText()
+  if (!/ヘルスケア/.test(body)) throw new Error('設定にヘルスケア連携がない')
+  return `Web 版の案内${/iPhoneアプリ版で利用できます|利用できません/.test(body) ? 'あり' : 'なし'}。リマインダー欄${/リマインダー/.test(body) ? 'あり' : 'なし'}（実データ・権限ダイアログは未検証）`
+})
+
+await run('P4 食事記録', async (t) => {
+  const { page, tap } = t
+  await register(t)
+  await page.getByPlaceholder('例: 65.4').fill('70')
+  await tap(page.getByRole('button', { name: '記録する', exact: true }))
+  await tap(tab(page, '食事'))
+  t.reset()
+  await tap(page.getByRole('button', { name: /バーコード/ }))
+  await page.getByPlaceholder('番号を入力（例: 4901234567894）').fill('4901234567894')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(800)
+  const bc = await page.locator('section', { has: page.getByRole('heading', { name: 'バーコードで記録' }) }).innerText()
+  t.reset()
+  await page.getByPlaceholder('料理名を入力して検索').fill('コンビニサラダチキン')
+  await page.getByPlaceholder('例: 650').fill('120')
+  await tap(page.getByRole('button', { name: '追加する' }))
+  await tap(tab(page, 'ホーム'))
+  const share = page.getByRole('button', { name: /LINEで共有/ })
+  const hasShare = await share.count()
+  return `バーコード（通信遮断時）の表示：「${bc.replace(/\s+/g, ' ').slice(0, 70)}」／手入力の記録 ${t.taps()}タップ／ホームに LINE 共有 ${hasShare ? 'あり' : 'なし'}`
+})
+
+await run('P5 文字大きめ', async (t) => {
+  const { page, tap } = t
+  await register(t)
+  await page.addStyleTag({ content: 'html{font-size:200% !important}' })
+  await page.getByPlaceholder('例: 65.4').fill('62')
+  await tap(page.getByRole('button', { name: '記録する', exact: true }))
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  const row = page.locator('.list li', { hasText: '62' })
+  page.once('dialog', (d) => d.dismiss())
+  await tap(row.getByRole('button', { name: '削除' }))
+  if ((await row.count()) !== 1) throw new Error('キャンセルしたのに消えた')
+  await tap(tab(page, '設定'))
+  const dl = page.waitForEvent('download', { timeout: 3000 }).catch(() => null)
+  await tap(page.getByRole('button', { name: /バックアップ/ }))
+  const f = await dl
+  // 小さいタップ領域を数える（44px 未満）
+  await tap(tab(page, 'ホーム'))
+  const small = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 44 }).map((b) => b.textContent.trim().slice(0, 10)))
+  return `文字200%で横はみ出し ${overflow}px、削除の確認 ○、バックアップ ${f ? f.suggestedFilename() : '×（ダウンロードなし）'}、ホームの 44px 未満のボタン ${small.length}個 ${small.slice(0, 5).join('/')}`
+})
+
+await browser.close()
+console.log(out.join('\n'))
+process.exitCode = failed ? 1 : 0
