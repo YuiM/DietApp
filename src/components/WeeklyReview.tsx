@@ -30,6 +30,15 @@ export default function WeeklyReview({ review, children }: { review: Review; chi
       </div>
       {streak === 0 && <p className="hint center">今日の記録をつけて、連続記録をはじめましょう</p>}
 
+      {review.next && (
+        <div className="next-step">
+          <p className="next-step-title">
+            <span aria-hidden="true">👉 </span>次の一手：{review.next.title}
+          </p>
+          <p className="hint">{review.next.reason}</p>
+        </div>
+      )}
+
       <ul className="review-list">
         <li>
           <span className="label">記録した日</span>

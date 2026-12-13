@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { streakBadge, weeklyReview } from '../review'
-import type { MealEntry, WeightEntry } from '../types'
+import type { MealEntry, MealType, WeightEntry } from '../types'
 
 const base = { exercises: [], activity: {}, useActiveEnergy: true, target: 1500 }
 
@@ -51,5 +51,80 @@ describe('weeklyReview', () => {
     expect(streakBadge(2)).toBeNull()
     expect(streakBadge(3)).toBe('🔥 3日連続')
     expect(streakBadge(100)).toBe('🏆 100日連続')
+  })
+})
+
+describe('次の一手（D-011）', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 6, 12)) // 日曜。今週 11/30〜12/06、先週 11/23〜11/29
+  })
+  afterEach(() => vi.useRealTimers())
+
+  let id = 0
+  const meal = (date: string, type: MealType, name: string, kcal: number): MealEntry => ({ id: String(id++), date, type, name, kcal })
+  const thisWeek = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']
+  const lastWeek = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']
+  const daily = (dates: string[], type: MealType, name: string, kcal: number) => dates.map((d) => meal(d, type, name, kcal))
+
+  it('記録がなければ出さない', () => {
+    expect(weeklyReview({ ...base, weights: [], meals: [] }).next).toBeNull()
+  })
+
+  it('食事の記録が3日未満なら、まず記録をすすめる', () => {
+    const next = weeklyReview({ ...base, weights: [], meals: daily(thisWeek.slice(0, 2), 'lunch', '定食', 600) }).next
+    expect(next?.kind).toBe('record')
+    expect(next?.reason).toContain('2 / 7 日')
+  })
+
+  it('先週より増えた食事と、いちばん多かったものを出す', () => {
+    const meals = [
+      ...daily(lastWeek, 'dinner', '焼き魚', 600),
+      ...daily(lastWeek, 'lunch', 'そば', 700),
+      ...daily(thisWeek.slice(0, 4), 'dinner', 'カレー', 900),
+      ...daily(thisWeek.slice(4), 'dinner', '焼き魚', 600),
+      ...daily(thisWeek, 'lunch', 'そば', 700),
+    ]
+    const next = weeklyReview({ ...base, weights: [], meals }).next
+    expect(next?.kind).toBe('meal-up')
+    expect(next?.title).toContain('夕食を1日 171 kcal 軽めに')
+    expect(next?.reason).toContain('夕食が先週より平均 +171 kcal')
+    expect(next?.reason).toContain('カレー（4回・計 3,600 kcal）')
+  })
+
+  it('先週がなくても、目標を超えた日に多い食事を出す', () => {
+    const meals = [
+      ...daily(thisWeek, 'lunch', '定食', 700),
+      ...daily(thisWeek.slice(0, 4), 'dinner', 'ラーメン', 1000),
+      ...daily(thisWeek.slice(4), 'dinner', 'サラダ', 300),
+    ]
+    const next = weeklyReview({ ...base, weights: [], meals }).next
+    expect(next?.kind).toBe('over-target')
+    expect(next?.title).toContain('夕食')
+    expect(next?.reason).toContain('目標を超えた日は 4 / 7 日')
+    expect(next?.reason).toContain('平均 1,000 kcal（目標内の日は 300 kcal）')
+    expect(next?.reason).toContain('ラーメン（4回）')
+  })
+
+  it('土日の間食が多ければ、それを出す', () => {
+    const meals = [...daily(thisWeek, 'lunch', '定食', 700), ...daily(['2026-12-05', '2026-12-06'], 'snack', 'ケーキ', 400), meal('2026-12-02', 'snack', 'みかん', 50)]
+    const next = weeklyReview({ ...base, weights: [], meals }).next
+    expect(next?.kind).toBe('weekend-snack')
+    expect(next?.reason).toBe('間食は土日が1日平均 400 kcal、平日は 10 kcal')
+  })
+
+  it('運動が減ったら、先週よくしていた運動をすすめる', () => {
+    const exercises = lastWeek.slice(0, 3).map((date, i) => ({ id: `e${i}`, date, name: 'ジョギング', minutes: 30, kcal: 250 }))
+    const next = weeklyReview({ ...base, useActiveEnergy: false, exercises, weights: [], meals: daily(thisWeek, 'lunch', '定食', 700) }).next
+    expect(next?.kind).toBe('exercise-down')
+    expect(next?.title).toContain('ジョギング')
+    expect(next?.reason).toContain('-750 kcal')
+  })
+
+  it('うまくいっていれば、続けることをすすめる', () => {
+    const meals = [...daily(lastWeek, 'lunch', '定食', 1200), ...daily(thisWeek, 'lunch', '定食', 1000)]
+    const next = weeklyReview({ ...base, weights: [], meals }).next
+    expect(next?.kind).toBe('keep')
+    expect(next?.reason).toBe('目標内だった日は 7 / 7 日。平均摂取は先週より -200 kcal')
   })
 })
