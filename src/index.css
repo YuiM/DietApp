@@ -145,6 +145,8 @@ button.full { width: 100%; margin-top: 8px; }
 .tabbar button.active .icon { filter: none; opacity: 1; }
 
 .badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 0.7rem; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; }
+.next-step { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border-left: 4px solid var(--accent); }
+.next-step-title { margin: 0; font-weight: 600; font-size: 0.95rem; line-height: 1.45; }
 .notice { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 0.85rem; }
 .toggle { flex-direction: row; align-items: flex-start; gap: 10px; font-size: 0.9rem; color: var(--text); }
 .toggle input { width: 20px; height: 20px; flex: none; margin-top: 2px; accent-color: var(--accent); }

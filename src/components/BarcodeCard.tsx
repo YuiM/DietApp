@@ -13,13 +13,15 @@ interface Props {
   onClose: () => void
 }
 
-type Source = 'mine' | 'off' | 'none'
+type Source = 'mine' | 'off' | 'none' | 'offline'
 type Mode = 'serving' | 'grams' | 'manual'
 
 interface Found {
   code: string
   source: Source
   info: ProductInfo
+  /** source が offline のときの理由（通信できない・検索に失敗した） */
+  reason?: string
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
@@ -53,9 +55,8 @@ export default function BarcodeCard({ file, products, setProducts, mealLabel, on
       const info = await lookupOpenFoodFacts(code)
       show(info ? { code, source: 'off', info } : { code, source: 'none', info: { code, name: '' } })
     } catch (e) {
-      setError((e as Error).message)
-      // 通信できなくても手入力で登録できるようにする
-      show({ code, source: 'none', info: { code, name: '' } })
+      // 通信できなくても手入力で登録できるようにする（「見つからない」とは言わない。D-013）
+      show({ code, source: 'offline', reason: (e as Error).message, info: { code, name: '' } })
     } finally {
       setStatus(null)
     }
@@ -175,6 +176,7 @@ export default function BarcodeCard({ file, products, setProducts, mealLabel, on
             {found.source === 'mine' && '✓ 登録済みの商品です'}
             {found.source === 'off' && '✓ Open Food Facts で見つかりました。内容を確認してください。'}
             {found.source === 'none' && 'データベースに見つかりませんでした。商品名とカロリーを入力すると、次回からすぐ記録できます。'}
+            {found.source === 'offline' && `${found.reason} 商品名とカロリーを入力すれば、このまま記録できます（次回からはこの番号ですぐ記録できます）。`}
             <span className="muted"> （{found.code}）</span>
           </p>
           <label>

@@ -296,6 +296,21 @@ test.describe('バーコード', () => {
     expect(new URL(sent[0]).pathname).toBe('/api/v2/product/4901085141434.json')
   })
 
+  test('通信できないときは「見つからない」と言わず、手入力で記録できると伝える（D-013）', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await tab(page, '食事').click()
+    page.on('filechooser', () => {})
+    await page.getByRole('button', { name: '▥ バーコード' }).click()
+    await page.getByLabel('バーコード番号').fill('4901085141434')
+    await page.getByRole('button', { name: '検索' }).click()
+    const card = page.locator('.barcode-card')
+    await expect(card).toContainText('接続できませんでした')
+    await expect(card).toContainText('このまま記録できます')
+    await expect(card).not.toContainText('見つかりませんでした')
+    await expect(page.getByPlaceholder('例: 鮭おにぎり')).toBeVisible()
+  })
+
   test('チェックディジットが違う番号は送信しない', async ({ page }) => {
     const external = await blockExternal(page)
     await register(page)
@@ -384,6 +399,38 @@ test('セット登録でワンタップ記録し、週の振り返りに反映�
   const review = page.locator('section', { has: page.getByRole('heading', { name: 'この1週間の振り返り' }) })
   await expect(review).toBeVisible()
   await expect(review.locator('.streak-num')).toHaveText('1')
+})
+
+test('週の振り返りに「次の一手」が出る（先週より増えた食事と、いちばん多かったもの）', async ({ page }) => {
+  // 日曜の昼に固定（今週 12/07〜12/13、先週 11/30〜12/06）
+  await page.clock.setFixedTime(new Date('2026-12-13T12:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('72')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+
+  await page.evaluate(() => {
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
+    const last = ['2026-11-30', ...[1, 2, 3, 4, 5, 6].map(day)]
+    const now = [7, 8, 9, 10, 11, 12, 13].map(day)
+    last.forEach((date, i) => {
+      meals.push({ id: `l${i}`, date, type: 'lunch', name: 'テスト定食', kcal: 900 })
+      meals.push({ id: `d${i}`, date, type: 'dinner', name: 'テスト焼き魚', kcal: 600 })
+    })
+    now.forEach((date, i) => {
+      meals.push({ id: `nl${i}`, date, type: 'lunch', name: 'テスト定食', kcal: 900 })
+      meals.push({ id: `nd${i}`, date, type: 'dinner', name: i < 4 ? 'テストラーメン' : 'テスト焼き魚', kcal: i < 4 ? 1500 : 600 })
+    })
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const next = page.locator('.next-step')
+  await expect(next).toContainText('次の一手：来週は夕食を1日 514 kcal 軽めに')
+  await expect(next).toContainText('夕食が先週より平均 +514 kcal')
+  await expect(next).toContainText('テストラーメン（4回・計 6,000 kcal）')
 })
 
 test('ダークモードでは背景も入力欄も暗くなる', async ({ page }) => {
