@@ -233,3 +233,7 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-edit .small-btn, .quick-edit-bar .small-btn { min-height: 44px; }
 .quick-edit-bar { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .quick-edit .small-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.streak-line { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; line-height: 1.45; background: var(--accent-soft); }
+.streak-line.todo { border-left: 4px solid var(--accent); }
+.streak-line .streak-badge { margin-left: 6px; }
+.quick-next { margin: 6px 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--text); }

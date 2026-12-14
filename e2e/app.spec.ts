@@ -433,6 +433,43 @@ test('週の振り返りに「次の一手」が出る（先週より増えた�
   await expect(next).toContainText('テストラーメン（4回・計 6,000 kcal）')
 })
 
+test('ホームに連続記録と「今日はまだ」、いまの食事の次の一手が出て、記録すると記録済みに変わる（D-012・D-011 段階2）', async ({ page }) => {
+  // 月曜の夕食どき（今週 12/08〜12/14、先週 12/01〜12/07）。今日はまだ何も記録していない
+  await page.clock.setFixedTime(new Date('2026-12-14T19:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    for (let n = 1; n <= 13; n++) {
+      const ramen = n >= 8 && n <= 11
+      meals.push({ id: `l${n}`, date: day(n), type: 'lunch', name: 'テスト定食', kcal: 900 })
+      meals.push({ id: `d${n}`, date: day(n), type: 'dinner', name: ramen ? 'テストラーメン' : 'テスト焼き魚', kcal: ramen ? 1500 : 600 })
+    }
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+    localStorage.setItem('diet.weights', JSON.stringify([{ id: 'w1', date: day(13), weightKg: 72 }]))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const line = page.locator('.streak-line')
+  await expect(line).toHaveText('🔥 13日連続中・今日はまだ。1つ記録すると14日に')
+  const hint = page.locator('.quick-next')
+  await expect(hint).toHaveText('👉 今週の夕食は先週より +600 kcal。今日の夕食は軽めにしてみましょう')
+
+  await page.locator('.quick-log').getByRole('button', { name: /テスト焼き魚/ }).first().click()
+  await expect(line).toContainText('14日連続で記録中・今日は記録済み')
+  await expect(line).toContainText('🥈 2週間連続')
+  await expect(hint).toHaveCount(0)
+})
+
+test('体重がまだなくても、ホームで連続記録の状態が分かる（D-014 の一部）', async ({ page }) => {
+  await blockExternal(page)
+  await register(page)
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.streak-line')).toHaveText('✏️ 今日1つ記録すると、連続記録がはじまります')
+})
+
 test('ダークモードでは背景も入力欄も暗くなる', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await blockExternal(page)
