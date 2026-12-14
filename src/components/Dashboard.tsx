@@ -1,9 +1,10 @@
+import type { Review } from '../review'
 import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, QuickPrefs, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
 import { forecast } from '../trend'
-import { weeklyReview } from '../review'
+import { streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
@@ -34,8 +35,9 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const fromHealth = useActiveEnergy && todayActivity?.activeKcal != null
   const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
-  const quickLog = (
-    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} />
+  const streakNow = streakStatus({ weights, meals, exercises }, d)
+  const quickLog = (next: Review['next'] = null) => (
+    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} />
   )
 
   if (currentWeight === null) {
@@ -49,7 +51,8 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <section className="card">
           <h2>今日の記録</h2>
           <p className="hint">摂取 {eaten.toLocaleString()} kcal・運動 +{burned.toLocaleString()} kcal（残りのカロリーは体重を記録すると出ます）</p>
-          {quickLog}
+          <StreakLine status={streakNow} />
+          {quickLog()}
         </section>
       </>
     )
@@ -91,7 +94,8 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
             {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
           </p>
         )}
-        {quickLog}
+        <StreakLine status={streakNow} />
+        {quickLog(review.next)}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>
@@ -163,5 +167,29 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <ShareBox build={(includeWeight) => weekText(review, includeWeight)} />
       </WeeklyReview>
     </>
+  )
+}
+
+/** ホームの連続記録の1行（D-012）。今日まだ記録していない日は、途切れる前に気づけるようにする */
+function StreakLine({ status }: { status: StreakStatus }) {
+  const { days, recordedToday } = status
+  if (days === 0) {
+    return <p className="streak-line">✏️ 今日1つ記録すると、連続記録がはじまります</p>
+  }
+  if (recordedToday) {
+    const badge = streakBadge(days)
+    return (
+      <p className="streak-line done">
+        <span aria-hidden="true">🔥 </span>
+        {days}日連続で記録中・今日は記録済み
+        {badge && days >= 3 && <span className="badge streak-badge">{badge}</span>}
+      </p>
+    )
+  }
+  return (
+    <p className="streak-line todo">
+      <span aria-hidden="true">🔥 </span>
+      {days}日連続中・<strong>今日はまだ</strong>。1つ記録すると{days + 1}日に
+    </p>
   )
 }

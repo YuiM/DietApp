@@ -17,6 +17,10 @@ export interface NextStep {
   kind: 'record' | 'meal-up' | 'over-target' | 'weekend-snack' | 'exercise-down' | 'keep'
   title: string
   reason: string
+  /** その一手が関わる食事の区分（ホームのワンタップ記録で、同じ区分のときに1行出す。D-011 段階2） */
+  mealType?: MealType
+  /** ホームに出す短い言い方（今日の行動として） */
+  todayHint?: string
 }
 
 export interface Review {
@@ -75,21 +79,33 @@ function week(end: string, input: Input): WeekStats {
   }
 }
 
-/** 今日（記録がなければ昨日）からさかのぼって、何か記録した日が続いた日数 */
-function streak(input: Input): number {
+/** 連続記録の状態（D-012）。days は今日（今日まだなら昨日）からさかのぼって何か記録した日が続いた日数 */
+export interface StreakStatus {
+  days: number
+  recordedToday: boolean
+}
+
+export function streakStatus(
+  input: Pick<Input, 'weights' | 'meals' | 'exercises'>,
+  date = today(),
+): StreakStatus {
   const days = new Set([
     ...input.weights.map((w) => w.date),
     ...input.meals.map((m) => m.date),
     ...input.exercises.map((e) => e.date),
   ])
-  let d = today()
-  if (!days.has(d)) d = addDays(d, -1)
+  const recordedToday = days.has(date)
+  let d = recordedToday ? date : addDays(date, -1)
   let n = 0
   while (days.has(d)) {
     n++
     d = addDays(d, -1)
   }
-  return n
+  return { days: n, recordedToday }
+}
+
+function streak(input: Input): number {
+  return streakStatus(input).days
 }
 
 const mealLabel: Record<MealType, string> = { breakfast: '朝食', lunch: '昼食', dinner: '夕食', snack: '間食' }
@@ -153,6 +169,8 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
     const food = biggestFood(meals, type)
     return {
       kind: 'meal-up',
+      mealType: type,
+      todayHint: `今週の${mealLabel[type]}は先週より +${fmt(up)} kcal。今日の${mealLabel[type]}は軽めにしてみましょう`,
       title: `来週は${mealLabel[type]}を1日 ${fmt(up)} kcal 軽めに（先週なみに戻す）`,
       reason:
         `${mealLabel[type]}が先週より平均 +${fmt(up)} kcal（1日 ${fmt(now!)} kcal）。` +
@@ -175,6 +193,8 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
     const food = biggestFood(meals.filter((m) => overDays.includes(m.date)), g.type)
     return {
       kind: 'over-target',
+      mealType: g.type,
+      todayHint: `目標を超えた日は${mealLabel[g.type]}が多め（平均 ${fmt(g.over)} kcal）。今日の${mealLabel[g.type]}を見直してみましょう`,
       title: `目標を超えた日は${mealLabel[g.type]}が多め。${mealLabel[g.type]}を見直すのがいちばん近道です`,
       reason:
         `目標を超えた日は ${overDays.length} / ${thisWeek.mealDays} 日。その日の${mealLabel[g.type]}は平均 ${fmt(g.over)} kcal` +
@@ -193,6 +213,8 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
   if (weekendSnack != null && weekdaySnack != null && weekendSnack - weekdaySnack >= 150) {
     return {
       kind: 'weekend-snack',
+      mealType: 'snack',
+      todayHint: `間食は土日に多め（1日平均 ${fmt(weekendSnack)} kcal）。おやつは決めた量にしてみましょう`,
       title: '間食は土日に多め。週末のおやつを決めた量にしてみましょう',
       reason: `間食は土日が1日平均 ${fmt(weekendSnack)} kcal、平日は ${fmt(weekdaySnack)} kcal`,
     }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { streakBadge, weeklyReview } from '../review'
+import { streakBadge, streakStatus, weeklyReview } from '../review'
 import type { MealEntry, MealType, WeightEntry } from '../types'
 
 const base = { exercises: [], activity: {}, useActiveEnergy: true, target: 1500 }
@@ -90,6 +90,8 @@ describe('次の一手（D-011）', () => {
     expect(next?.title).toContain('夕食を1日 171 kcal 軽めに')
     expect(next?.reason).toContain('夕食が先週より平均 +171 kcal')
     expect(next?.reason).toContain('カレー（4回・計 3,600 kcal）')
+    expect(next?.mealType).toBe('dinner')
+    expect(next?.todayHint).toBe('今週の夕食は先週より +171 kcal。今日の夕食は軽めにしてみましょう')
   })
 
   it('先週がなくても、目標を超えた日に多い食事を出す', () => {
@@ -104,6 +106,7 @@ describe('次の一手（D-011）', () => {
     expect(next?.reason).toContain('目標を超えた日は 4 / 7 日')
     expect(next?.reason).toContain('平均 1,000 kcal（目標内の日は 300 kcal）')
     expect(next?.reason).toContain('ラーメン（4回）')
+    expect(next?.mealType).toBe('dinner')
   })
 
   it('土日の間食が多ければ、それを出す', () => {
@@ -111,6 +114,7 @@ describe('次の一手（D-011）', () => {
     const next = weeklyReview({ ...base, weights: [], meals }).next
     expect(next?.kind).toBe('weekend-snack')
     expect(next?.reason).toBe('間食は土日が1日平均 400 kcal、平日は 10 kcal')
+    expect(next?.mealType).toBe('snack')
   })
 
   it('運動が減ったら、先週よくしていた運動をすすめる', () => {
@@ -125,6 +129,29 @@ describe('次の一手（D-011）', () => {
     const meals = [...daily(lastWeek, 'lunch', '定食', 1200), ...daily(thisWeek, 'lunch', '定食', 1000)]
     const next = weeklyReview({ ...base, weights: [], meals }).next
     expect(next?.kind).toBe('keep')
+    expect(next?.todayHint).toBeUndefined()
     expect(next?.reason).toBe('目標内だった日は 7 / 7 日。平均摂取は先週より -200 kcal')
+  })
+})
+
+describe('連続記録の状態（D-012）', () => {
+  const w = (date: string): WeightEntry => ({ id: date, date, weightKg: 60 })
+  const m = (date: string): MealEntry => ({ id: date, date, type: 'lunch', name: '定食', kcal: 600 })
+
+  it('今日記録していれば、今日を含めて数える', () => {
+    expect(streakStatus({ weights: [w('2026-12-13')], meals: [m('2026-12-14')], exercises: [] }, '2026-12-14')).toEqual({ days: 2, recordedToday: true })
+  })
+
+  it('今日まだなら昨日までの日数と「今日はまだ」を返す', () => {
+    expect(streakStatus({ weights: [w('2026-12-12')], meals: [m('2026-12-13')], exercises: [] }, '2026-12-14')).toEqual({ days: 2, recordedToday: false })
+  })
+
+  it('一昨日で途切れていれば0日', () => {
+    expect(streakStatus({ weights: [w('2026-12-12')], meals: [], exercises: [] }, '2026-12-14')).toEqual({ days: 0, recordedToday: false })
+  })
+
+  it('運動だけの日も記録した日に数える', () => {
+    const exercises = [{ id: 'e', date: '2026-12-14', name: '散歩', minutes: 20, kcal: 60 }]
+    expect(streakStatus({ weights: [], meals: [m('2026-12-13')], exercises }, '2026-12-14')).toEqual({ days: 2, recordedToday: true })
   })
 })

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from '../types'
+import type { NextStep } from '../review'
 import { newId } from '../storage'
 import {
   hideItem,
@@ -27,6 +28,8 @@ interface Props {
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
   prefs: QuickPrefs
   setPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
+  /** 週の振り返りの「次の一手」。選んでいる区分と同じときだけ1行出す（D-011 段階2） */
+  nextStep?: NextStep | null
 }
 
 /** ホームに出すセットの数 */
@@ -46,7 +49,7 @@ interface Added {
 }
 
 /** ホームから、いまの食事と運動をワンタップで記録する（食事・運動タブを開かずに済ませる） */
-export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises, prefs, setPrefs }: Props) {
+export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises, prefs, setPrefs, nextStep }: Props) {
   // 少し遅れた食事は前の区分を選ぶ（夜遅い夕食が間食にならないように）。そのときは理由を出す
   const [initial] = useState(() => {
     const hour = new Date().getHours()
@@ -122,6 +125,12 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
         ))}
       </div>
       {lateNote && !done.has(type) && <p className="hint quick-late">今日の{label}がまだなので、{label}を選んでいます。</p>}
+      {nextStep?.todayHint && nextStep.mealType === type && !done.has(type) && (
+        <p className="quick-next">
+          <span aria-hidden="true">👉 </span>
+          {nextStep.todayHint}
+        </p>
+      )}
       {lastSet && (
         <button type="button" className="quick-btn quick-set" onClick={() => addMeal(lastSet.items, itemsText(lastSet.items))}>
           <span className="grow">
