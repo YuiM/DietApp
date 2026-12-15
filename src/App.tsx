@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocalStorage } from './storage'
+import { today, useLocalStorage } from './storage'
 import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, QuickPrefs, ReminderSettings, SavedProduct, WeightEntry } from './types'
 import { emptyPrefs } from './quickLog'
 import { HEALTH_AUTH_VERSION, requestHealthAccess, saveWeightToHealth, syncHealth } from './health'
@@ -13,7 +13,8 @@ import HealthSection from './components/HealthSection'
 import DataSection from './components/DataSection'
 import ReminderSection from './components/ReminderSection'
 import AiSection from './components/AiSection'
-import { applyReminders } from './reminders'
+import { applyReminders, remindersSupported } from './reminders'
+import { recordState } from './reminderPlan'
 
 type Tab = 'home' | 'weight' | 'meal' | 'exercise' | 'settings'
 
@@ -94,6 +95,21 @@ export default function App() {
   )
   const currentWeight = sortedWeights.at(-1)?.weightKg ?? null
 
+  // 記録した日は鳴らないリマインダー（D-012 段階2）：今日の記録の状態が変わったとき・日付が変わったときに予約し直す
+  const [day, setDay] = useState(today)
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && setDay(today())
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+  const record = useMemo(() => recordState({ weights, meals, exercises }, day), [weights, meals, exercises, day])
+  const anyReminder = reminders.weight.enabled || reminders.meal.enabled
+  useEffect(() => {
+    if (!anyReminder || !remindersSupported()) return
+    applyReminders(reminders, record).catch(() => {})
+    // record は中身が同じなら予約し直さない（依存は中身の値で持つ）
+  }, [anyReminder, reminders, record.date, record.weightToday, record.mealToday, record.streak])
+
   const resetAll = () => {
     setProfile(null)
     setWeights([])
@@ -107,7 +123,7 @@ export default function App() {
     setApiKey('')
     const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
     setReminders(off)
-    applyReminders(off).catch(() => {})
+    applyReminders(off, record).catch(() => {})
     setTab('settings')
   }
 
@@ -202,7 +218,7 @@ export default function App() {
                 }
               }}
             />
-            <ReminderSection settings={reminders} setSettings={setReminders} />
+            <ReminderSection settings={reminders} setSettings={setReminders} record={record} />
             <AiSection apiKey={apiKey} setApiKey={setApiKey} />
             <DataSection
               data={{ profile, weights, meals, exercises, activity, presets, products, quickPrefs }}

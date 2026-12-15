@@ -36,7 +36,8 @@ interface Input {
   exercises: ExerciseEntry[]
   activity: Record<string, DailyActivity>
   useActiveEnergy: boolean
-  target: number
+  /** 目標摂取カロリー。体重がまだなく出せないときは null（目標の要る規則は飛ばす。D-014） */
+  target: number | null
 }
 
 function burnedOn(date: string, { exercises, activity, useActiveEnergy }: Input) {
@@ -57,7 +58,8 @@ function week(end: string, input: Input): WeekStats {
 
   const recorded = new Set([...intakeByDay.keys(), ...weights.map((w) => w.date), ...exercisesDays])
   const intakes = [...intakeByDay.values()]
-  const withinTargetDays = [...intakeByDay].filter(([d, k]) => k <= input.target + burnedOn(d, input)).length
+  const target = input.target
+  const withinTargetDays = target == null ? 0 : [...intakeByDay].filter(([d, k]) => k <= target + burnedOn(d, input)).length
 
   const sleeps = days.map((d) => input.activity[d]?.sleepMin).filter((m): m is number => m != null && m > 0)
 
@@ -164,7 +166,7 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
     })
     .filter((u) => u.up >= 100)
     .sort((a, b) => b.up - a.up)
-  if (ups.length && thisWeek.withinTargetDays < thisWeek.mealDays) {
+  if (ups.length && (input.target == null || thisWeek.withinTargetDays < thisWeek.mealDays)) {
     const { type, now, up } = ups[0]
     const food = biggestFood(meals, type)
     return {
@@ -181,7 +183,8 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
   // 3. 目標を超えた日が半分以上：超えた日と目標内の日で差が大きい食事
   const intakeByDay = new Map<string, number>()
   for (const m of meals) intakeByDay.set(m.date, (intakeByDay.get(m.date) ?? 0) + m.kcal)
-  const overDays = [...intakeByDay].filter(([d, k]) => k > input.target + burnedOn(d, input)).map(([d]) => d)
+  const target = input.target
+  const overDays = target == null ? [] : [...intakeByDay].filter(([d, k]) => k > target + burnedOn(d, input)).map(([d]) => d)
   if (overDays.length * 2 >= thisWeek.mealDays && overDays.length > 0) {
     const okDays = [...intakeByDay.keys()].filter((d) => !overDays.includes(d))
     const perDay = (ds: string[], type: MealType) =>
@@ -236,7 +239,7 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
   return {
     kind: 'keep',
     title: 'この調子です。いまの食べ方を来週も続けましょう',
-    reason: `目標内だった日は ${thisWeek.withinTargetDays} / ${thisWeek.mealDays} 日` +
+    reason: (input.target == null ? `食事を記録した日は ${thisWeek.mealDays} / 7 日` : `目標内だった日は ${thisWeek.withinTargetDays} / ${thisWeek.mealDays} 日`) +
       (thisWeek.avgIntake != null && lastWeek.avgIntake != null && thisWeek.avgIntake < lastWeek.avgIntake
         ? `。平均摂取は先週より -${fmt(lastWeek.avgIntake - thisWeek.avgIntake)} kcal`
         : ''),

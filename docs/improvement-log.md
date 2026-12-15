@@ -1,5 +1,15 @@
 # 改善ログ（新しい順）
 
+## 2026-12-15（定期実行 18時）
+- セキュリティ: SAST 0件 / DAST 本番 合格（12/09）/ Dependabot PR 0件・alert 0件 / audit 0件
+- CI/CD: main 直近 6 run 成功。ワークフロー変更なし
+- シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○、E2E 20件 ○（TZ=UTC）
+  - P1/P2/P5：リマインダーが毎日くり返しで、もう記録した日も鳴る（通知が「連続記録が途切れそう」の合図にならない）×→○（D-012 段階2。ネイティブは未検証）
+  - P1：体重がないとホームに「次の一手」が出ない ×→○（D-014）
+- 対応: D-012 段階2（目玉）`src/reminderPlan.ts`（新規・`planReminders`）・`reminders.ts`・`App.tsx`・`ReminderSection.tsx`、D-014 `review.ts`（`target: number | null`）・`Dashboard.tsx`
+- 次回候補:
+  - D-015 有人で通知の予約・取り消しを確認、D-016（2週間開かないと止まる）、有人の回で D-002・D-010・D-001、D-011 言い回し
+
 ## 2026-12-14（定期実行 18時）
 - セキュリティ: SAST 0件 / DAST 本番 合格（12/09）/ Dependabot PR 0件・alert 0件 / audit 0件
 - CI/CD: main 直近 6 run 成功。ワークフロー変更なし

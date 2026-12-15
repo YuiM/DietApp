@@ -41,7 +41,9 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   )
 
   if (currentWeight === null) {
-    // 体重がまだなくても、食事と運動はホームから記録できるようにする（D-009）
+    // 体重がまだなくても、食事と運動はホームから記録できるようにする（D-009）。
+    // 「次の一手」も目標の要らない規則だけで出す（D-014）
+    const next = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target: null }).next
     return (
       <>
         <div className="card empty">
@@ -52,7 +54,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <h2>今日の記録</h2>
           <p className="hint">摂取 {eaten.toLocaleString()} kcal・運動 +{burned.toLocaleString()} kcal（残りのカロリーは体重を記録すると出ます）</p>
           <StreakLine status={streakNow} />
-          {quickLog()}
+          {quickLog(next)}
         </section>
       </>
     )

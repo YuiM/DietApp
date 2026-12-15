@@ -132,6 +132,19 @@ describe('次の一手（D-011）', () => {
     expect(next?.todayHint).toBeUndefined()
     expect(next?.reason).toBe('目標内だった日は 7 / 7 日。平均摂取は先週より -200 kcal')
   })
+
+  it('体重がなく目標が出せなくても、目標の要らない一手は出す（D-014）', () => {
+    // 先週より増えた夕食：目標がなくても出す
+    const up = [...daily(lastWeek, 'dinner', '焼き魚', 600), ...daily(thisWeek, 'dinner', 'カレー', 900)]
+    const next = weeklyReview({ ...base, target: null, weights: [], meals: up }).next
+    expect(next?.kind).toBe('meal-up')
+    expect(next?.todayHint).toContain('今日の夕食は軽めに')
+    // 目標を超えた日の規則は飛ばし、目標の数字も出さない
+    const over = [...daily(thisWeek, 'lunch', '定食', 700), ...daily(thisWeek.slice(0, 4), 'dinner', 'ラーメン', 1000)]
+    const keep = weeklyReview({ ...base, target: null, weights: [], meals: over }).next
+    expect(keep?.kind).toBe('keep')
+    expect(keep?.reason).toBe('食事を記録した日は 7 / 7 日')
+  })
 })
 
 describe('連続記録の状態（D-012）', () => {
