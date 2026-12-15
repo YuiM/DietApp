@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { ReminderSettings } from '../types'
 import { applyReminders, ensurePermission, remindersSupported } from '../reminders'
+import type { RecordState } from '../reminderPlan'
 
 interface Props {
   settings: ReminderSettings
   setSettings: (s: ReminderSettings) => void
+  record: RecordState
 }
 
 const rows: { key: keyof ReminderSettings; label: string }[] = [
@@ -12,7 +14,7 @@ const rows: { key: keyof ReminderSettings; label: string }[] = [
   { key: 'meal', label: '🍚 食事の記録' },
 ]
 
-export default function ReminderSection({ settings, setSettings }: Props) {
+export default function ReminderSection({ settings, setSettings, record }: Props) {
   const [message, setMessage] = useState<string | null>(null)
 
   const update = async (next: ReminderSettings) => {
@@ -23,7 +25,7 @@ export default function ReminderSection({ settings, setSettings }: Props) {
       return
     }
     try {
-      await applyReminders(next)
+      await applyReminders(next, record)
       setSettings(next)
     } catch (e) {
       setMessage(`通知を設定できませんでした: ${(e as Error).message}`)
@@ -34,7 +36,7 @@ export default function ReminderSection({ settings, setSettings }: Props) {
     <section className="card">
       <h2>リマインダー</h2>
       {!remindersSupported() ? (
-        <p className="hint">iPhoneアプリ版で、毎日決まった時間に記録のお知らせを受け取れます。</p>
+        <p className="hint">iPhoneアプリ版で、決まった時間に記録のお知らせを受け取れます（その日もう記録していれば鳴りません）。</p>
       ) : (
         <>
           {rows.map(({ key, label }) => (
@@ -54,7 +56,7 @@ export default function ReminderSection({ settings, setSettings }: Props) {
               />
             </div>
           ))}
-          <p className="hint">毎日指定した時刻に通知します。</p>
+          <p className="hint">指定した時刻に通知します。その日もう記録していれば鳴りません（体重は体重、食事は食事の記録で判断）。2週間アプリを開かないと止まります。</p>
         </>
       )}
       {message && <p className="notice">{message}</p>}

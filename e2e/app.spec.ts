@@ -470,6 +470,25 @@ test('体重がまだなくても、ホームで連続記録の状態が分か�
   await expect(page.locator('.streak-line')).toHaveText('✏️ 今日1つ記録すると、連続記録がはじまります')
 })
 
+test('体重がまだなくても、ホームのワンタップ記録に「次の一手」が出る（D-014）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-14T19:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    for (let n = 1; n <= 13; n++) {
+      const ramen = n >= 8
+      meals.push({ id: `d${n}`, date: day(n), type: 'dinner', name: ramen ? 'テストラーメン' : 'テスト焼き魚', kcal: ramen ? 1200 : 600 })
+    }
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+  await expect(page.getByText('まずは今日の体重を記録しましょう。')).toBeVisible()
+  await expect(page.locator('.quick-next')).toHaveText('👉 今週の夕食は先週より +600 kcal。今日の夕食は軽めにしてみましょう')
+})
+
 test('ダークモードでは背景も入力欄も暗くなる', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   await blockExternal(page)
