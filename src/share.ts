@@ -62,6 +62,8 @@ export function weekText(r: Review, includeWeight: boolean): string {
     w.burned > 0 && `🏃 運動・活動 ${kcal(w.burned)}`,
     w.avgSleepMin != null && `😴 平均睡眠 ${formatMinutes(w.avgSleepMin)}`,
     streakLine(r.streak),
+    // 先週決めた一手ができたときだけ載せる（できなかった週は共有しない。D-017）
+    r.prev?.done && `🎯 先週決めたことができました：${r.prev.result}`,
   ]
   return lines.filter(Boolean).join('\n')
 }

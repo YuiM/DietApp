@@ -1,5 +1,14 @@
 # 改善ログ（新しい順）
 
+## 2026-12-16（定期実行 18時。スリープで遅れ 12-17 に実施）
+- セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
+- CI/CD: main 直近 6 run 成功。ワークフロー変更なし
+- シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○、E2E 21件 ○（TZ=UTC）、アプリ内ブラウザ 375px で振り返りカードを目視
+  - P1/P2：「次の一手」を出しっぱなしで、やってみた結果が分からない。できなかった一手が翌週も同じ言葉で出る ×→○（D-017・D-011 の言い回し）
+- 対応: D-017（目玉）`src/review.ts`（`stepOutcome`・`rephrase`、`Review.prev`）・`WeeklyReview.tsx`・`share.ts`・`index.css`
+- 次回候補:
+  - D-011 残り（3週以上続くとき）、D-015・D-016（通知、有人）、有人の回で D-002・D-010・D-001
+
 ## 2026-12-15（定期実行 18時）
 - セキュリティ: SAST 0件 / DAST 本番 合格（12/09）/ Dependabot PR 0件・alert 0件 / audit 0件
 - CI/CD: main 直近 6 run 成功。ワークフロー変更なし

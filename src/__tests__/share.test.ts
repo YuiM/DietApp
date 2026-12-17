@@ -29,6 +29,15 @@ describe('LINE 共有の文面', () => {
     expect(weekText(r, true)).toContain('⚖️ 平均体重 72.0 kg（先週比 -0.4kg）')
     expect(weekText(r, true)).toContain('🍚 平均摂取 700 kcal（先週と同じ）')
     expect(weekText(r, false)).not.toContain('体重')
+    expect(weekText(r, true)).not.toContain('先週決めた')
+  })
+
+  it('先週の一手ができた週だけ、結果を文面に入れる（D-017）', () => {
+    const w = { recordedDays: 7, mealDays: 7, avgIntake: 1300, withinTargetDays: 7, burned: 0, avgWeight: null, avgSleepMin: null, topFoods: [] }
+    const step = { kind: 'meal-up' as const, title: '来週は夕食を1日 300 kcal 軽めに', reason: '' }
+    const done: Review = { streak: 0, thisWeek: w, lastWeek: w, next: null, prev: { step, done: true, result: '夕食 1日 900 → 650 kcal（-250 kcal）' } }
+    expect(weekText(done, false)).toContain('🎯 先週決めたことができました：夕食 1日 900 → 650 kcal（-250 kcal）')
+    expect(weekText({ ...done, prev: { ...done.prev!, done: false } }, false)).not.toContain('先週決めた')
   })
 
   it('LINE の共有 URL を文面ごとエンコードして開く', () => {
