@@ -145,6 +145,59 @@ describe('次の一手（D-011）', () => {
     expect(keep?.kind).toBe('keep')
     expect(keep?.reason).toBe('食事を記録した日は 7 / 7 日')
   })
+
+  const twoAgo = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22']
+
+  it('先週の一手（夕食を軽めに）ができたら、結果の数字と一緒に出す（D-017）', () => {
+    const meals = [
+      ...daily(twoAgo, 'dinner', '焼き魚', 600),
+      ...daily([...twoAgo, ...lastWeek, ...thisWeek], 'lunch', 'そば', 700),
+      ...daily(lastWeek, 'dinner', 'カレー', 900),
+      ...daily(thisWeek, 'dinner', '焼き魚', 650),
+    ]
+    const r = weeklyReview({ ...base, weights: [], meals })
+    expect(r.prev?.step.kind).toBe('meal-up')
+    expect(r.prev?.step.mealType).toBe('dinner')
+    expect(r.prev?.done).toBe(true)
+    expect(r.prev?.result).toBe('夕食 1日 900 → 650 kcal（-250 kcal）')
+    expect(r.next?.kind).toBe('keep')
+  })
+
+  it('同じ一手が2週続いてできていなければ、置き換えの言い方にする（D-011）', () => {
+    const meals = [
+      ...daily(twoAgo, 'dinner', '焼き魚', 600),
+      ...daily([...twoAgo, ...lastWeek, ...thisWeek], 'lunch', 'そば', 700),
+      ...daily(lastWeek, 'dinner', 'カレー', 900),
+      ...daily(thisWeek, 'dinner', 'カレー', 1100),
+    ]
+    const r = weeklyReview({ ...base, weights: [], meals })
+    expect(r.prev?.done).toBe(false)
+    expect(r.prev?.result).toBe('夕食 1日 900 → 1,100 kcal（+200 kcal）')
+    expect(r.next?.kind).toBe('meal-up')
+    expect(r.next?.title).toBe('量を減らすのが難しければ、夕食の カレー を週に1回だけ軽いものに置き換えてみましょう')
+    expect(r.next?.todayHint).toBe('今日の夕食は、カレー の代わりに軽いものにしてみませんか')
+    expect(r.next?.reason.startsWith('先週と同じ一手です。')).toBe(true)
+  })
+
+  it('先週の一手が「まず記録」なら記録した日数で、「続ける」なら結果は出さない', () => {
+    const recorded = weeklyReview({ ...base, weights: [], meals: [...daily(lastWeek.slice(0, 1), 'lunch', '定食', 600), ...daily(thisWeek.slice(0, 4), 'lunch', '定食', 600)] })
+    expect(recorded.prev?.step.kind).toBe('record')
+    expect(recorded.prev?.done).toBe(true)
+    expect(recorded.prev?.result).toBe('食事を記録した日 1 → 4 日')
+
+    const keep = weeklyReview({ ...base, weights: [], meals: daily([...lastWeek, ...thisWeek], 'lunch', '定食', 1000) })
+    expect(keep.prev).toBeNull()
+    expect(weeklyReview({ ...base, weights: [], meals: [] }).prev).toBeNull()
+  })
+
+  it('先週の一手（運動）は消費が増えたらできた、とする', () => {
+    const ex = (dates: string[], kcal: number) => dates.map((date, i) => ({ id: `x${date}${i}`, date, name: 'ジョギング', minutes: 30, kcal }))
+    const meals = daily([...lastWeek, ...thisWeek], 'lunch', '定食', 1000)
+    const r = weeklyReview({ ...base, useActiveEnergy: false, weights: [], meals, exercises: [...ex(twoAgo.slice(0, 3), 250), ...ex(thisWeek.slice(0, 2), 250)] })
+    expect(r.prev?.step.kind).toBe('exercise-down')
+    expect(r.prev?.done).toBe(true)
+    expect(r.prev?.result).toBe('運動・活動の消費 0 → 500 kcal（+500 kcal）')
+  })
 })
 
 describe('連続記録の状態（D-012）', () => {

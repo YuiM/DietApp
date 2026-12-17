@@ -25,7 +25,7 @@ describe('LINE 共有の文面', () => {
 
   it('週の文面', () => {
     const w = { recordedDays: 4, mealDays: 3, avgIntake: 700, withinTargetDays: 3, burned: 132, avgWeight: 72, avgSleepMin: 410, topFoods: [] }
-    const r: Review = { streak: 0, thisWeek: w, lastWeek: { ...w, avgWeight: 72.4, avgIntake: 700 }, next: null }
+    const r: Review = { streak: 0, thisWeek: w, lastWeek: { ...w, avgWeight: 72.4, avgIntake: 700 }, next: null, prev: null }
     expect(weekText(r, true)).toContain('⚖️ 平均体重 72.0 kg（先週比 -0.4kg）')
     expect(weekText(r, true)).toContain('🍚 平均摂取 700 kcal（先週と同じ）')
     expect(weekText(r, false)).not.toContain('体重')

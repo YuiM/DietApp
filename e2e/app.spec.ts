@@ -433,6 +433,39 @@ test('週の振り返りに「次の一手」が出る（先週より増えた�
   await expect(next).toContainText('テストラーメン（4回・計 6,000 kcal）')
 })
 
+test('週の振り返りに「先週の一手」の結果が出る（できたら ✅ と数字。D-017）', async ({ page }) => {
+  // 日曜の昼に固定（今週 12/07〜12/13、先週 11/30〜12/06、先々週 11/23〜11/29）
+  await page.clock.setFixedTime(new Date('2026-12-13T12:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('72')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+
+  await page.evaluate(() => {
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    const add = (start: string, prefix: string, name: string, kcal: number) => {
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(`${start}T00:00:00Z`)
+        d.setUTCDate(d.getUTCDate() + i)
+        const date = d.toISOString().slice(0, 10)
+        meals.push({ id: `${prefix}l${i}`, date, type: 'lunch', name: 'テスト定食', kcal: 900 })
+        meals.push({ id: `${prefix}d${i}`, date, type: 'dinner', name, kcal })
+      }
+    }
+    add('2026-11-23', 'a', 'テスト焼き魚', 600)
+    add('2026-11-30', 'b', 'テストカレー', 1100)
+    add('2026-12-07', 'c', 'テスト焼き魚', 700)
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const prev = page.getByTestId('prev-step')
+  await expect(prev).toContainText('先週の一手、できました')
+  await expect(prev).toContainText('夕食を1日 500 kcal 軽めに')
+  await expect(prev).toContainText('夕食 1日 1,100 → 700 kcal（-400 kcal）')
+})
+
 test('ホームに連続記録と「今日はまだ」、いまの食事の次の一手が出て、記録すると記録済みに変わる（D-012・D-011 段階2）', async ({ page }) => {
   // 月曜の夕食どき（今週 12/08〜12/14、先週 12/01〜12/07）。今日はまだ何も記録していない
   await page.clock.setFixedTime(new Date('2026-12-14T19:00:00+09:00'))

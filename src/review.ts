@@ -23,11 +23,21 @@ export interface NextStep {
   todayHint?: string
 }
 
+/** 先週の「次の一手」をやってみた結果（D-017）。done は数字で見て、できたかどうか */
+export interface StepOutcome {
+  step: NextStep
+  done: boolean
+  /** 結果の数字（例：「夕食 1日 900 → 650 kcal（-250 kcal）」） */
+  result: string
+}
+
 export interface Review {
   streak: number
   thisWeek: WeekStats
   lastWeek: WeekStats
   next: NextStep | null
+  /** 1週間前に出していた一手と、この1週間の結果（1週間前に一手が出せなかった・「続ける」だったときは null） */
+  prev: StepOutcome | null
 }
 
 interface Input {
@@ -246,11 +256,94 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
   }
 }
 
+/** その区分の、土日（weekend=true）または平日の1日あたりの kcal（食事を記録した日で割る。記録した日がなければ null） */
+function perDayOf(meals: MealEntry[], days: string[], type: MealType, weekend?: boolean): number | null {
+  const mealDays = new Set(meals.map((m) => m.date))
+  const ds = days.filter((d) => mealDays.has(d) && (weekend == null || isWeekend(d) === weekend))
+  return ds.length ? meals.filter((m) => m.type === type && ds.includes(m.date)).reduce((s, m) => s + m.kcal, 0) / ds.length : null
+}
+
+/**
+ * 1週間前に出した一手（step）を、この1週間（end まで）で守れたかを数字で見る（D-017）。
+ * 「続ける」は結果を出さない（毎週同じ言葉になるため）。この1週間に記録がなければ null
+ */
+export function stepOutcome(input: Input, step: NextStep, thisWeek: WeekStats, lastWeek: WeekStats, end = today()): StepOutcome | null {
+  if (thisWeek.recordedDays === 0) return null
+  const inThis = weekDays(end)
+  const inLast = weekDays(addDays(end, -7))
+  const meals = input.meals.filter((m) => inThis.includes(m.date))
+  const lastMeals = input.meals.filter((m) => inLast.includes(m.date))
+  const change = (before: number, after: number, unit = 'kcal') =>
+    `${fmt(before)} → ${fmt(after)} ${unit}（${after - before > 0 ? '+' : after - before < 0 ? '-' : '±'}${fmt(Math.abs(after - before))} ${unit}）`
+
+  switch (step.kind) {
+    case 'record':
+      return {
+        step,
+        done: thisWeek.mealDays >= 3,
+        result: `食事を記録した日 ${lastWeek.mealDays} → ${thisWeek.mealDays} 日`,
+      }
+    case 'meal-up':
+    case 'over-target': {
+      const type = step.mealType!
+      const now = avgByType(meals, type)
+      const before = avgByType(lastMeals, type)
+      if (now == null || before == null) return null
+      return { step, done: now <= before - 50, result: `${mealLabel[type]} 1日 ${change(before, now)}` }
+    }
+    case 'weekend-snack': {
+      const now = perDayOf(meals, inThis, 'snack', true)
+      const before = perDayOf(lastMeals, inLast, 'snack', true)
+      if (now == null || before == null) return null
+      return { step, done: now <= before - 50, result: `土日の間食 1日 ${change(before, now)}` }
+    }
+    case 'exercise-down':
+      return {
+        step,
+        done: thisWeek.burned > lastWeek.burned,
+        result: `運動・活動の消費 ${change(lastWeek.burned, thisWeek.burned)}`,
+      }
+    case 'keep':
+      return null
+  }
+}
+
+/** 同じ一手が2週続き、先週の分ができなかったとき、量ではなく「置き換え」の言い方にする（D-011 の言い回し） */
+function rephrase(next: NextStep, prev: StepOutcome | null, input: Input, end: string): NextStep {
+  if (!prev || prev.done || prev.step.kind !== next.kind || prev.step.mealType !== next.mealType) return next
+  if (next.mealType && next.kind !== 'record') {
+    const inThis = new Set(weekDays(end))
+    const food = biggestFood(input.meals.filter((m) => inThis.has(m.date)), next.mealType)
+    const label = mealLabel[next.mealType]
+    return {
+      ...next,
+      title: food
+        ? `量を減らすのが難しければ、${label}の ${food.name} を週に1回だけ軽いものに置き換えてみましょう`
+        : `量を減らすのが難しければ、${label}を週に1回だけ軽いものに置き換えてみましょう`,
+      todayHint: food ? `今日の${label}は、${food.name} の代わりに軽いものにしてみませんか` : next.todayHint,
+      reason: `先週と同じ一手です。${next.reason}`,
+    }
+  }
+  if (next.kind === 'record') {
+    return {
+      ...next,
+      title: '記録の時間を1つ決めましょう。リマインダー（設定）を食事の時間に合わせると、記録した日は鳴りません',
+      reason: `先週と同じ一手です。${next.reason}`,
+    }
+  }
+  return { ...next, reason: `先週と同じ一手です。${next.reason}` }
+}
+
 export function weeklyReview(input: Input): Review {
   const end = today()
   const thisWeek = week(end, input)
   const lastWeek = week(addDays(end, -7), input)
-  return { streak: streak(input), thisWeek, lastWeek, next: nextStep(input, thisWeek, lastWeek, end) }
+  // 1週間前の時点で出していた一手（その日までの記録だけで決まる）と、その結果
+  const prevEnd = addDays(end, -7)
+  const prevStep = nextStep(input, lastWeek, week(addDays(end, -14), input), prevEnd)
+  const prev = prevStep ? stepOutcome(input, prevStep, thisWeek, lastWeek, end) : null
+  const next = nextStep(input, thisWeek, lastWeek, end)
+  return { streak: streak(input), thisWeek, lastWeek, next: next && rephrase(next, prev, input, end), prev }
 }
 
 const badges: [number, string][] = [
