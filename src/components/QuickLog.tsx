@@ -3,7 +3,10 @@ import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from 
 import type { NextStep } from '../review'
 import { newId } from '../storage'
 import {
+  ALLOWANCE_LOW,
   hideItem,
+  mealAllowance,
+  overAllowance,
   loggedNames,
   loggedTypes,
   mealLabel,
@@ -15,6 +18,7 @@ import {
   suggestedMealType,
   togglePin,
   unhideAll,
+  type MealAllowance,
   type QuickExercise,
   type QuickItem,
 } from '../quickLog'
@@ -30,6 +34,8 @@ interface Props {
   setPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   /** 週の振り返りの「次の一手」。選んでいる区分と同じときだけ1行出す（D-011 段階2） */
   nextStep?: NextStep | null
+  /** 今日の残りと目標（体重を記録して目標カロリーが出るときだけ）。この食事の目安を出す（D-018） */
+  budget?: { remaining: number; target: number } | null
 }
 
 /** ホームに出すセットの数 */
@@ -49,7 +55,7 @@ interface Added {
 }
 
 /** ホームから、いまの食事と運動をワンタップで記録する（食事・運動タブを開かずに済ませる） */
-export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises, prefs, setPrefs, nextStep }: Props) {
+export default function QuickLog({ date, meals, setMeals, presets, exercises, setExercises, prefs, setPrefs, nextStep, budget }: Props) {
   // 少し遅れた食事は前の区分を選ぶ（夜遅い夕食が間食にならないように）。そのときは理由を出す
   const [initial] = useState(() => {
     const hour = new Date().getHours()
@@ -69,6 +75,11 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
   const exerciseItems = quickExercises(exercises, date)
   const exercisedToday = new Set(exercises.filter((e) => e.date === date).map((e) => e.name))
   const label = mealLabel(type)
+  const allowance = budget ? mealAllowance(meals, type, date, budget.remaining, budget.target) : null
+  const overText = (kcal: number) => {
+    const over = overAllowance(kcal, allowance)
+    return over > 0 ? `（目安を${over.toLocaleString()} kcal超えます）` : ''
+  }
   const lastSetDone = lastSet !== null && lastSet.items.every((i) => names.has(i.name))
 
   const remember = (ids: { mealIds?: string[]; exerciseIds?: string[] }, text: string) =>
@@ -131,12 +142,19 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
           {nextStep.todayHint}
         </p>
       )}
+      {allowance && <AllowanceLine allowance={allowance} label={label} />}
       {lastSet && (
-        <button type="button" className="quick-btn quick-set" onClick={() => addMeal(lastSet.items, itemsText(lastSet.items))}>
+        <button
+          type="button"
+          className="quick-btn quick-set"
+          onClick={() => addMeal(lastSet.items, itemsText(lastSet.items))}
+          aria-label={`前回の${label}と同じ ${itemsText(lastSet.items)}（${lastSet.kcal} kcal）を記録${lastSetDone ? '（今日は記録済み）' : ''}${overText(lastSet.kcal)}`}
+        >
           <span className="grow">
             ↻ 前回の{label}と同じ
             <span className="muted small"> {itemsText(lastSet.items)}</span>
             {lastSetDone && <span className="quick-logged"> ✓ 今日は記録済み</span>}
+            <OverMark kcal={lastSet.kcal} allowance={allowance} />
           </span>
           <span>{lastSet.kcal.toLocaleString()} kcal</span>
         </button>
@@ -149,12 +167,13 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
             key={p.id}
             className="quick-btn quick-set"
             onClick={() => addMeal(p.items, p.name)}
-            aria-label={`${label}にセット「${p.name}」（${sumKcal(p.items)} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+            aria-label={`${label}にセット「${p.name}」（${sumKcal(p.items)} kcal）を記録${logged ? '（今日は記録済み）' : ''}${overText(sumKcal(p.items))}`}
           >
             <span className="grow">
               ⭐ {p.name}
               <span className="muted small"> {itemsText(p.items)}</span>
               {logged && <span className="quick-logged"> ✓ 今日は記録済み</span>}
+              <OverMark kcal={sumKcal(p.items)} allowance={allowance} />
             </span>
             <span>{sumKcal(p.items).toLocaleString()} kcal</span>
           </button>
@@ -170,9 +189,12 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
                 key={i.name}
                 className={i.pinned ? 'quick-btn quick-pinned' : 'quick-btn'}
                 onClick={() => addMeal([i], i.name)}
-                aria-label={`${label}に${i.pinned ? 'ピン留めした' : ''}${i.name}（${i.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}`}
+                aria-label={`${label}に${i.pinned ? 'ピン留めした' : ''}${i.name}（${i.kcal} kcal）を記録${logged ? '（今日は記録済み）' : ''}${overText(i.kcal)}`}
               >
-                <span className="grow">{logged ? '✓' : i.pinned ? '📌' : '＋'} {i.name}</span>
+                <span className="grow">
+                  {logged ? '✓' : i.pinned ? '📌' : '＋'} {i.name}
+                  <OverMark kcal={i.kcal} allowance={allowance} />
+                </span>
                 <span className="muted small">{i.kcal.toLocaleString()}</span>
               </button>
             )
@@ -263,5 +285,51 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * この食事の目安（D-018）。今日の残りから、このあとの食事のふだんの量を取っておいた分を出す。
+ * 「残り 800 kcal」だけでは、夕食にいくら使ってよいか（夜の間食の分）を自分で引き算する必要があった
+ */
+function AllowanceLine({ allowance, label }: { allowance: MealAllowance; label: string }) {
+  const { kcal, remaining, reserve, personal } = allowance
+  const later = reserve.map((r) => `${mealLabel(r.type)} ${r.kcal.toLocaleString()}`).join('・')
+  const detail = reserve.length
+    ? `今日の残り ${remaining.toLocaleString()} − このあとの${later} kcal（${personal ? 'ふだんの量' : '目標の配分'}）`
+    : '今日の残りの分'
+  if (remaining <= 0) {
+    return (
+      <p className="quick-allowance low">
+        <span aria-hidden="true">🍽 </span>
+        今日はもう目標を{(-remaining).toLocaleString()} kcal超えています。{label}は軽めにするか、運動で調整しましょう
+      </p>
+    )
+  }
+  if (kcal < ALLOWANCE_LOW) {
+    return (
+      <p className="quick-allowance low">
+        <span aria-hidden="true">🍽 </span>
+        {label}に使える分はほとんど残っていません（{detail}）。軽めのものにすると目標内に収まります
+      </p>
+    )
+  }
+  return (
+    <p className="quick-allowance">
+      <span aria-hidden="true">🍽 </span>
+      {label}の目安：あと <strong>{kcal.toLocaleString()} kcal</strong> まで
+      <span className="muted small"> （{detail}）</span>
+    </p>
+  )
+}
+
+/** 目安を超える候補に付ける印（色だけに頼らず文字で） */
+function OverMark({ kcal, allowance }: { kcal: number; allowance: MealAllowance | null }) {
+  const over = overAllowance(kcal, allowance)
+  if (over === 0) return null
+  return (
+    <span className="quick-over" aria-hidden="true">
+      {' '}目安 +{over.toLocaleString()}
+    </span>
   )
 }

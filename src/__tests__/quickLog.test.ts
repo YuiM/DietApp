@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyPrefs, hideItem, loggedNames, PIN_LIMIT, togglePin, unhideAll, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
+import { ALLOWANCE_MIN_DAYS, mealAllowance, overAllowance, emptyPrefs, hideItem, loggedNames, PIN_LIMIT, togglePin, unhideAll, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
 import type { ExerciseEntry, MealEntry, MealType } from '../types'
 
 let n = 0
@@ -194,5 +194,59 @@ describe('ピン留めと候補から外す（D-007 第4段階）', () => {
   it('保存された値が壊れていても落ちない', () => {
     const broken = {} as ReturnType<typeof emptyPrefs>
     expect(quickSuggestions(meals, 'dinner', day, 4, broken).frequent).toHaveLength(3)
+  })
+})
+
+describe('mealAllowance（この食事の目安、D-018）', () => {
+  const today = '2026-12-17'
+  // 直近の5日：夕食 700・間食 200 を毎日、昼食は5日のうち3日だけ 600
+  const history: MealEntry[] = []
+  for (let d = 12; d <= 16; d++) {
+    history.push(m(`2026-12-${d}`, 'dinner', '定食', 700), m(`2026-12-${d}`, 'snack', 'チョコ', 200))
+    if (d % 2 === 0) history.push(m(`2026-12-${d}`, 'lunch', 'パスタ', 600))
+  }
+
+  it('今日の残りから、このあとの食事のふだんの量（抜く日も含めた平均）を取っておく', () => {
+    const a = mealAllowance(history, 'lunch', today, 1500, 1800)
+    expect(a.personal).toBe(true)
+    expect(a.reserve).toEqual([
+      { type: 'dinner', kcal: 700 },
+      { type: 'snack', kcal: 200 },
+    ])
+    expect(a.kcal).toBe(600)
+  })
+
+  it('今日もう記録した後の区分は取っておかない。間食は最後なので何も引かない', () => {
+    const meals = [...history, m(today, 'snack', 'チョコ', 200)]
+    expect(mealAllowance(meals, 'dinner', today, 800, 1800).kcal).toBe(800)
+    expect(mealAllowance(history, 'snack', today, 300, 1800)).toMatchObject({ kcal: 300, reserve: [] })
+  })
+
+  it('抜く日が多い区分は小さく見積もる（昼食は5日のうち3日 → 1日 360）', () => {
+    expect(mealAllowance(history, 'breakfast', today, 2000, 1800).reserve[0]).toEqual({ type: 'lunch', kcal: 360 })
+  })
+
+  it(`記録した日が${ALLOWANCE_MIN_DAYS}日未満なら、目標の配分（夕30%・間食10%）で取っておく`, () => {
+    const a = mealAllowance([m('2026-12-16', 'dinner', '定食', 700)], 'lunch', today, 1500, 1800)
+    expect(a.personal).toBe(false)
+    expect(a.reserve).toEqual([
+      { type: 'dinner', kcal: 540 },
+      { type: 'snack', kcal: 180 },
+    ])
+    expect(a.kcal).toBe(780)
+  })
+
+  it('15日より前の記録・今日の記録はふだんの量に数えない', () => {
+    const old = [m('2026-12-01', 'snack', 'ケーキ', 900), m('2026-12-02', 'snack', 'ケーキ', 900), m('2026-12-02', 'dinner', 'x', 1)]
+    expect(mealAllowance([...history, ...old], 'dinner', today, 800, 1800).reserve).toEqual([{ type: 'snack', kcal: 200 }])
+  })
+
+  it('候補が目安を超える分。わずかな超え・目安がほとんど残っていないときは比べない', () => {
+    const a = mealAllowance(history, 'dinner', today, 800, 1800) // 目安 600
+    expect(overAllowance(750, a)).toBe(150)
+    expect(overAllowance(600, a)).toBe(0)
+    expect(overAllowance(640, a)).toBe(0) // 50 kcal 未満の超えは見積もりの誤差として印を付けない
+    expect(overAllowance(750, mealAllowance(history, 'dinner', today, 250, 1800))).toBe(0)
+    expect(overAllowance(750, null)).toBe(0)
   })
 })

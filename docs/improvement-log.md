@@ -1,5 +1,15 @@
 # 改善ログ（新しい順）
 
+## 2026-12-17（定期実行 18時）
+- セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
+- CI/CD: main 直近 6 run 成功。ワークフロー変更なし
+- シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○（文字200% はみ出し 0px）、E2E 22件 ○（TZ=UTC）、アプリ内ブラウザ 375px で目安の行と印を目視
+  - P1/P2：ホームの「残り 850 kcal」から、夕食にいくら使ってよいか（夜の間食の分）を自分で引き算する。候補を押す前に多すぎるか分からない ×→○（D-018）
+  - 通しのスクリプトを 127.0.0.1 で開くと外部通信の遮断に引っかかり 5人とも × ×→○（`persona-walkthrough.mjs` の遮断の条件）
+- 対応: D-018（目玉）`src/quickLog.ts`（`mealAllowance`・`overAllowance`）・`QuickLog.tsx`（`AllowanceLine`・`OverMark`）・`Dashboard.tsx`・`index.css`
+- 次回候補:
+  - D-019（目安の改良）、D-011 残り、D-015・D-016（通知、有人）、有人の回で D-002・D-010・D-001
+
 ## 2026-12-16（定期実行 18時。スリープで遅れ 12-17 に実施）
 - セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
 - CI/CD: main 直近 6 run 成功。ワークフロー変更なし

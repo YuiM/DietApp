@@ -192,3 +192,70 @@ export function rankPresets<P extends { items: { name: string }[] }>(
     .sort((a, b) => b.here - a.here || a.other - b.other || a.i - b.i)
     .map((x) => x.p)
 }
+
+/** 1日の食事の順番（間食は最後に回す：いつ食べても「このあと」に取っておく分として扱う） */
+const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack']
+
+/** 記録が少ない人の、目標カロリーの配分の目安 */
+const DEFAULT_SHARE: Record<MealType, number> = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1 }
+
+/** ふだんの量を何日前までの記録から出すか */
+export const ALLOWANCE_DAYS = 14
+
+/** ふだんの量を自分の記録から出すのに要る、食事を記録した日数 */
+export const ALLOWANCE_MIN_DAYS = 3
+
+export interface MealAllowance {
+  /** この食事に使える目安（今日の残り − このあとの食事のふだんの量）。マイナスもあり */
+  kcal: number
+  /** 今日の残り（目標 + 運動 − 摂取） */
+  remaining: number
+  /** このあとに取っておく分（まだ記録していない、後の区分） */
+  reserve: { type: MealType; kcal: number }[]
+  /** ふだんの量を自分の記録から出したか（false は目標の配分の目安） */
+  personal: boolean
+}
+
+const round10 = (n: number) => Math.round(n / 10) * 10
+
+/**
+ * この食事に使える目安（D-018）。今日の残りから、このあとまだ食べる食事（今日まだ記録していない、後の区分）の
+ * ふだんの量を取っておいた残り。ふだんの量は直近 ALLOWANCE_DAYS 日（今日を除く）の
+ * 「その区分の合計 ÷ 食事を記録した日数」（抜く日が多い区分は小さくなる）。記録した日が
+ * ALLOWANCE_MIN_DAYS 日未満なら、目標カロリーの配分（朝25%・昼35%・夕30%・間食10%）で代わりにする
+ */
+export function mealAllowance(
+  meals: MealEntry[],
+  type: MealType,
+  date: string,
+  remaining: number,
+  target: number,
+): MealAllowance {
+  const since = addDays(date, -ALLOWANCE_DAYS)
+  const past = meals.filter((m) => m.date >= since && m.date < date)
+  const days = new Set(past.map((m) => m.date)).size
+  const personal = days >= ALLOWANCE_MIN_DAYS
+  const usual = (t: MealType) =>
+    personal
+      ? round10(past.filter((m) => m.type === t).reduce((s, m) => s + m.kcal, 0) / days)
+      : round10(target * DEFAULT_SHARE[t])
+  const done = loggedTypes(meals, date)
+  const reserve = MEAL_ORDER.slice(MEAL_ORDER.indexOf(type) + 1)
+    .filter((t) => !done.has(t))
+    .map((t) => ({ type: t, kcal: usual(t) }))
+    .filter((r) => r.kcal > 0)
+  return { kcal: remaining - reserve.reduce((s, r) => s + r.kcal, 0), remaining, reserve, personal }
+}
+
+/** 目安がこれより少ないときは「ほとんど残っていない」とだけ出し、候補ごとの「目安超え」は付けない */
+export const ALLOWANCE_LOW = 100
+
+/** 目安はふだんの量からの見積もりなので、これより小さい超え方には印を付けない */
+export const OVER_MARGIN = 50
+
+/** 候補が目安を何 kcal 超えるか（超えない・わずか・目安が少なすぎて比べない ときは 0） */
+export function overAllowance(kcal: number, allowance: MealAllowance | null): number {
+  if (!allowance || allowance.kcal < ALLOWANCE_LOW) return 0
+  const over = kcal - allowance.kcal
+  return over >= OVER_MARGIN ? over : 0
+}
