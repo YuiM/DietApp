@@ -535,3 +535,41 @@ test('ダークモードでは背景も入力欄も暗くなる', async ({ page 
   expect(styles.bg).toBe('rgb(15, 20, 18)')
   expect(styles.inputBg).not.toBe('rgb(255, 255, 255)')
 })
+
+test('ホームのワンタップ記録に「この食事の目安」が出て、目安を超える候補に印が付く（D-018）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-17T19:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('70')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+  await page.evaluate(() => {
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    for (let n = 12; n <= 16; n++) {
+      const date = `2026-12-${n}`
+      meals.push({ id: `d${n}`, date, type: 'dinner', name: n === 12 ? 'テスト特盛ラーメン' : 'テスト定食', kcal: n === 12 ? 2900 : 700 })
+      meals.push({ id: `s${n}`, date, type: 'snack', name: 'テストチョコ', kcal: 200 })
+    }
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const card = page.locator('.quick-log')
+  const line = card.locator('.quick-allowance')
+  await expect(line).toContainText(/夕食の目安：あと [\d,]+ kcal まで/)
+  await expect(line).toContainText(/今日の残り [\d,]+ − このあとの間食 200 kcal（ふだんの量）/)
+  const before = Number((await line.locator('strong').innerText()).replace(/[^\d]/g, ''))
+
+  // 目安を超える候補には文字の印と読み上げ、収まる候補には付かない
+  await expect(card.getByRole('button', { name: /テスト特盛ラーメン（2900 kcal）を記録（目安を[\d,]+ kcal超えます）/ })).toContainText('目安 +')
+  const teishoku = card.getByRole('button', { name: /^夕食にテスト定食（700 kcal）を記録$/ })
+  await expect(teishoku).not.toContainText('目安 +')
+
+  // 記録すると目安が減る
+  await teishoku.click()
+  await expect(line.locator('strong')).toHaveText(`${(before - 700).toLocaleString()} kcal`)
+
+  // 間食を選ぶと、このあとに取っておく分はない
+  await card.getByRole('button', { name: '間食' }).click()
+  await expect(line).toContainText('今日の残りの分')
+})

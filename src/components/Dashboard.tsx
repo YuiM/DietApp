@@ -36,8 +36,8 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
   const streakNow = streakStatus({ weights, meals, exercises }, d)
-  const quickLog = (next: Review['next'] = null) => (
-    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} />
+  const quickLog = (next: Review['next'] = null, budget: { remaining: number; target: number } | null = null) => (
+    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} budget={budget} />
   )
 
   if (currentWeight === null) {
@@ -97,7 +97,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           </p>
         )}
         <StreakLine status={streakNow} />
-        {quickLog(review.next)}
+        {quickLog(review.next, { remaining, target })}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
           <button onClick={() => onNavigate('exercise')}>🏃 運動を記録</button>

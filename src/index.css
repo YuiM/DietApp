@@ -241,3 +241,6 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .streak-line.todo { border-left: 4px solid var(--accent); }
 .streak-line .streak-badge { margin-left: 6px; }
 .quick-next { margin: 6px 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
+.quick-allowance { margin: 0; font-size: 0.85rem; line-height: 1.45; }
+.quick-allowance.low { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); }
+.quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); white-space: nowrap; }

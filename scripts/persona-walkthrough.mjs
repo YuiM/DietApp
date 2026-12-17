@@ -18,7 +18,8 @@ async function ctx(opts = {}) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.route(/^https?:\/\/(?!localhost)/, (r) => r.abort())
+  // 手元のサーバー（localhost・127.0.0.1）以外は止める。127.0.0.1 で開くと全員 × になっていた（2026-12-17）
+  await page.route(/^https?:\/\/(?!(localhost|127\.0\.0\.1)[:/])/, (r) => r.abort())
   let taps = 0
   const tap = async (loc) => { taps++; await loc.click() }
   return { c, page, errors, tap, taps: () => taps, reset: () => { taps = 0 } }
