@@ -89,13 +89,18 @@ await run('P2 中級者', async (t) => {
   await page.reload()
   t.reset()
   const card = page.locator('.quick-log')
+  // 今週足した見せ方（D-012 今日はまだ・D-018 この食事の目安）もホームで確かめる（2026-12-19 週の振り返り）
+  const homeBefore = await page.locator('main, body').first().innerText()
+  if (!/6日連続中・今日はまだ/.test(homeBefore)) throw new Error('ホームに「6日連続中・今日はまだ」が出ない')
+  const allowance = /の目安：あと/.test(homeBefore) ? 'あり' : 'なし'
   await tap(card.getByRole('button', { name: /運動に.*ウォーキング/ }).first())
   const exTaps = t.taps()
+  await page.getByText(/7日連続で記録中/).first().waitFor({ timeout: 3000 })
   const review = page.locator('section', { has: page.getByRole('heading', { name: 'この1週間の振り返り' }) })
   const streak = await review.locator('.streak-num').innerText()
   const weight = await page.locator('section', { has: page.getByRole('heading', { name: '体重' }) }).innerText()
   if (streak !== '7') throw new Error('連続記録が7にならない: ' + streak)
-  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安${allowance}、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {

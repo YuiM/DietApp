@@ -16,7 +16,7 @@ React 19 + Vite + TypeScript のダイエット記録アプリ。Capacitor で i
 ## ルール
 - リポジトリは公開（YuiM/DietApp）。push は公開と同じ。秘密情報・個人情報をコミットしない
 - main はブランチ保護済み（PR 必須・CI/CodeQL/DAST 合格必須）。作業前にブランチを切り、PR で反映。push・PR 作成は確認なしで行う。マージは、毎日の改善サイクル（`daily/` の PR、土曜の週の振り返りは `weekly/` の PR）なら CI 合格後に確認なしで行い、それ以外の PR はユーザーが「マージ」と言ったときだけ
-- 作業フォルダーは他のセッションと共有することがある。`git add` はファイル名を指定する
+- 作業フォルダーは他のセッションと共有することがある。`git add` はファイル名を指定する。手元が別のセッションのブランチになっていたら切り替えず、`git worktree add <一時フォルダ> -b <ブランチ> origin/main` で別の作業ツリーを作って作業し（node_modules はそこで `npm ci`）、終わったら `git worktree remove`
 - 実機の HealthKit は有料 Apple Developer チームでの署名が必要
 - 返答は日本語で
 
