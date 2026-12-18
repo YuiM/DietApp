@@ -529,6 +529,15 @@ test('連続記録が昨日だけ途切れたら、ホームから昨日の食�
   await tab(page, '食事').click()
   await expect(page.locator('.date-nav input[type="date"]')).toHaveValue('2026-12-18')
   await expect(page.locator('.past-day')).toHaveCount(0)
+
+  // 2日以上前に戻したときは › では今日に戻らないので、「今日に戻る」ボタンを出す（確認役の指摘）
+  await expect(page.locator('.past-day')).toHaveCount(0)
+  await page.getByRole('button', { name: '前の日' }).click()
+  await expect(page.locator('.past-day')).toContainText('（今日に戻るときは ›）')
+  await page.getByRole('button', { name: '前の日' }).click()
+  await expect(page.locator('.past-day')).not.toContainText('›')
+  await page.locator('.past-day').getByRole('button', { name: '今日に戻る' }).click()
+  await expect(page.locator('.date-nav input[type="date"]')).toHaveValue('2026-12-18')
 })
 
 test('何日も空いたあとは「おかえりなさい」と最後の記録日を出す（D-020）', async ({ page }) => {

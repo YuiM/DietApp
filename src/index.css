@@ -244,6 +244,7 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .streak-repair { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; line-height: 1.45; background: var(--accent-soft); border-left: 4px solid var(--accent); }
 .streak-repair p { margin: 0 0 8px; }
 .streak-repair button { width: 100%; min-height: 44px; }
+.past-day button.link { margin-left: 8px; padding: 0 4px; min-height: 44px; font-size: 0.9rem; color: var(--accent); }
 .quick-next { margin: 6px 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
 .quick-allowance { margin: 0; font-size: 0.85rem; line-height: 1.45; }
 .quick-allowance.low { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); }

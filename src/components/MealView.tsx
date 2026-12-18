@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { MealEntry, MealPreset, MealType, SavedProduct } from '../types'
-import { newId, today } from '../storage'
+import { addDays, newId, today } from '../storage'
 import DateNav from './DateNav'
 import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
@@ -152,7 +152,13 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
     <>
       <DateNav date={date} onChange={setDate} />
       {date !== today() && (
-        <p className="hint center past-day">📅 {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))} の記録をつけています（今日に戻るときは ›）</p>
+        <p className="hint center past-day">
+          📅 {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))} の記録をつけています
+          {date === addDays(today(), -1) ? '（今日に戻るときは ›）' : ''}
+          {date < addDays(today(), -1) && (
+            <button type="button" className="link" onClick={() => setDate(today())}>今日に戻る</button>
+          )}
+        </p>
       )}
 
       {barcodeOpen && (
