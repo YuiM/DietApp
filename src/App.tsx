@@ -45,6 +45,8 @@ export default function App() {
     meal: { enabled: false, time: '20:00' },
   })
   const [tab, setTab] = useState<Tab>(profile ? 'home' : 'settings')
+  // ホームの「昨日の食事を記録」で開く日（D-020）。タブバーで移ったときは今日に戻す
+  const [mealDate, setMealDate] = useState<string | undefined>(undefined)
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
   const [syncing, setSyncing] = useState(false)
   const [healthMessage, setHealthMessage] = useState<string | null>(null)
@@ -161,7 +163,10 @@ export default function App() {
         setExercises={setExercises}
         quickPrefs={quickPrefs}
         setQuickPrefs={setQuickPrefs}
-        onNavigate={setTab}
+        onNavigate={(t, opts) => {
+          setMealDate(opts?.date)
+          setTab(t)
+        }}
       />
     )
   } else if (tab === 'weight') {
@@ -180,7 +185,7 @@ export default function App() {
       />
     )
   } else if (tab === 'meal') {
-    content = <MealView meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} apiKey={apiKey} onNeedKey={() => setTab('settings')} products={products} setProducts={setProducts} />
+    content = <MealView initialDate={mealDate} meals={meals} setMeals={setMeals} presets={presets} setPresets={setPresets} apiKey={apiKey} onNeedKey={() => setTab('settings')} products={products} setProducts={setProducts} />
   } else if (tab === 'exercise') {
     content = (
       <ExerciseView
@@ -242,7 +247,10 @@ export default function App() {
           <button
             key={t.id}
             className={t.id === tab ? 'active' : ''}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setMealDate(undefined)
+              setTab(t.id)
+            }}
           >
             <span className="icon">{t.icon}</span>
             <span>{t.label}</span>

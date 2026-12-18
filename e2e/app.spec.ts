@@ -496,6 +496,54 @@ test('ホームに連続記録と「今日はまだ」、いまの食事の次�
   await expect(hint).toHaveCount(0)
 })
 
+test('連続記録が昨日だけ途切れたら、ホームから昨日の食事を記録して戻せる（D-020）', async ({ page }) => {
+  // 12/18（金）の朝。12/14〜12/16 は記録あり、12/17 だけ抜けている
+  await page.clock.setFixedTime(new Date('2026-12-18T08:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    const meals = [14, 15, 16].map((n) => ({ id: `l${n}`, date: `2026-12-${n}`, type: 'lunch', name: 'テスト定食', kcal: 700 }))
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const repair = page.locator('.streak-repair')
+  await expect(repair).toContainText('昨日（12/17）の記録が抜けています。昨日の分を記録すると4日連続に戻ります')
+  await repair.getByRole('button', { name: '📅 昨日の食事を記録' }).click()
+
+  // 食事タブが昨日の日付・まだ記録していない最初の食事（朝食）で開く
+  await expect(page.locator('.date-nav input[type="date"]')).toHaveValue('2026-12-17')
+  await expect(page.locator('.past-day')).toContainText('12/17 の記録をつけています')
+  await page.getByPlaceholder('料理名を入力して検索').fill('テストトースト')
+  await page.getByPlaceholder('例: 650').fill('300')
+  await page.getByRole('button', { name: '追加する' }).click()
+
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.streak-line')).toHaveText('🔥 4日連続中・今日はまだ。1つ記録すると5日に')
+  await expect(repair).toHaveCount(0)
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals') ?? '[]'))
+  expect(stored.find((m: { name: string }) => m.name === 'テストトースト')).toMatchObject({ date: '2026-12-17', type: 'breakfast' })
+
+  // タブバーから食事タブを開き直すと今日に戻る
+  await tab(page, '食事').click()
+  await expect(page.locator('.date-nav input[type="date"]')).toHaveValue('2026-12-18')
+  await expect(page.locator('.past-day')).toHaveCount(0)
+})
+
+test('何日も空いたあとは「おかえりなさい」と最後の記録日を出す（D-020）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T08:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    localStorage.setItem('diet.meals', JSON.stringify([{ id: 'a', date: '2026-12-12', type: 'lunch', name: 'テスト定食', kcal: 700 }]))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.streak-line')).toHaveText('👋 おかえりなさい。最後の記録は6日前（12/12）です。今日1つ記録すると、また連続記録がはじまります')
+  await expect(page.locator('.streak-repair')).toHaveCount(0)
+})
+
 test('体重がまだなくても、ホームで連続記録の状態が分かる（D-014 の一部）', async ({ page }) => {
   await blockExternal(page)
   await register(page)

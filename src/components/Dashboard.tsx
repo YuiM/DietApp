@@ -4,7 +4,7 @@ import { bmi, bmiLabel, targetCalories } from '../calc'
 import { today } from '../storage'
 import WeightChart from './WeightChart'
 import { forecast } from '../trend'
-import { streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
+import { daysBetween, streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
@@ -24,7 +24,7 @@ interface Props {
   quickPrefs: QuickPrefs
   setQuickPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
-  onNavigate: (tab: 'weight' | 'meal' | 'exercise') => void
+  onNavigate: (tab: 'weight' | 'meal' | 'exercise', opts?: { date?: string }) => void
 }
 
 export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs }: Props) {
@@ -53,7 +53,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <section className="card">
           <h2>今日の記録</h2>
           <p className="hint">摂取 {eaten.toLocaleString()} kcal・運動 +{burned.toLocaleString()} kcal（残りのカロリーは体重を記録すると出ます）</p>
-          <StreakLine status={streakNow} />
+          <StreakLine status={streakNow} date={d} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
           {quickLog(next)}
         </section>
       </>
@@ -96,7 +96,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
             {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
           </p>
         )}
-        <StreakLine status={streakNow} />
+        <StreakLine status={streakNow} date={d} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
         {quickLog(review.next, { remaining, target })}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
@@ -172,20 +172,47 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   )
 }
 
-/** ホームの連続記録の1行（D-012）。今日まだ記録していない日は、途切れる前に気づけるようにする */
-function StreakLine({ status }: { status: StreakStatus }) {
-  const { days, recordedToday } = status
+/** 月/日（12/17）の形に */
+const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+
+/**
+ * ホームの連続記録の1行（D-012）。今日まだ記録していない日は、途切れる前に気づけるようにする。
+ * 途切れたとき（D-020）：昨日だけ抜けたなら「昨日の分を記録」で戻せることを、何日も空いたなら責めずに「おかえりなさい」を出す
+ */
+function StreakLine({ status, date, onFillYesterday }: { status: StreakStatus; date: string; onFillYesterday: (day: string) => void }) {
+  const { days, recordedToday, lastDate, repair } = status
+  const repairLine = repair && (
+    <div className="streak-repair" role="note">
+      <p>
+        昨日（{md(repair.date)}）の記録が抜けています。昨日の分を記録すると<strong>{repair.days}日連続</strong>に戻ります
+      </p>
+      <button onClick={() => onFillYesterday(repair.date)}>📅 昨日の食事を記録</button>
+    </div>
+  )
   if (days === 0) {
+    if (repairLine) return repairLine
+    if (lastDate) {
+      const gap = daysBetween(lastDate, date)
+      return (
+        <p className="streak-line welcome">
+          <span aria-hidden="true">👋 </span>
+          おかえりなさい。最後の記録は{gap}日前（{md(lastDate)}）です。今日1つ記録すると、また連続記録がはじまります
+        </p>
+      )
+    }
     return <p className="streak-line">✏️ 今日1つ記録すると、連続記録がはじまります</p>
   }
   if (recordedToday) {
     const badge = streakBadge(days)
     return (
-      <p className="streak-line done">
-        <span aria-hidden="true">🔥 </span>
-        {days}日連続で記録中・今日は記録済み
-        {badge && days >= 3 && <span className="badge streak-badge">{badge}</span>}
-      </p>
+      <>
+        <p className="streak-line done">
+          <span aria-hidden="true">🔥 </span>
+          {days}日連続で記録中・今日は記録済み
+          {badge && days >= 3 && <span className="badge streak-badge">{badge}</span>}
+        </p>
+        {repairLine}
+      </>
     )
   }
   return (
