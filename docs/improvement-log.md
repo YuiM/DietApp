@@ -1,5 +1,14 @@
 # 改善ログ（新しい順）
 
+## 2026-12-18（定期実行 23時）
+- セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
+- CI/CD: main 直近 6 run 成功。ワークフロー変更なし
+- シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○（文字200% はみ出し 0px・44px 未満 0個）、E2E 24件 ○（TZ=UTC）、アプリ内ブラウザ 375px で立て直しの行と昨日の食事タブを目視
+  - P1/P2/P5：1日記録を忘れると、ホームは「今日1つ記録すると、連続記録がはじまります」に戻るだけ。昨日の分を日付を戻して記録できることに気づけず、何日も空いた人にも同じ言葉 ×→○（D-020）
+- 対応: D-020（目玉）`src/review.ts`（`streakStatus` の `lastDate`・`repair`、`daysBetween`）・`Dashboard.tsx`（`StreakLine`）・`MealView.tsx`（`initialDate`）・`App.tsx`・`index.css`
+- 次回候補:
+  - D-021（通知文・振り返りカードの立て直し）、D-019、D-011 残り、D-015・D-016（通知、有人）、有人の回で D-002・D-010・D-001
+
 ## 2026-12-17（定期実行 18時）
 - セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
 - CI/CD: main 直近 6 run 成功。ワークフロー変更なし

@@ -95,6 +95,13 @@ function week(end: string, input: Input): WeekStats {
 export interface StreakStatus {
   days: number
   recordedToday: boolean
+  /** 今日より前で最後に記録した日（D-020。記録がなければ null） */
+  lastDate: string | null
+  /**
+   * 昨日だけ記録が抜けていて、おとといまで2日以上続いていたとき、昨日の分を記録すると何日連続に戻るか（D-020）。
+   * 1日の抜けだけを対象にする（長い抜けを埋めさせると、記録が「つじつま合わせ」になるため）
+   */
+  repair: { date: string; days: number } | null
 }
 
 export function streakStatus(
@@ -107,13 +114,30 @@ export function streakStatus(
     ...input.exercises.map((e) => e.date),
   ])
   const recordedToday = days.has(date)
-  let d = recordedToday ? date : addDays(date, -1)
-  let n = 0
-  while (days.has(d)) {
-    n++
-    d = addDays(d, -1)
+  const runFrom = (from: string) => {
+    let d = from
+    let n = 0
+    while (days.has(d)) {
+      n++
+      d = addDays(d, -1)
+    }
+    return n
   }
-  return { days: n, recordedToday }
+  const n = runFrom(recordedToday ? date : addDays(date, -1))
+  const lastDate = [...days].filter((d) => d < date).sort().pop() ?? null
+  const yesterday = addDays(date, -1)
+  const before = days.has(yesterday) ? 0 : runFrom(addDays(date, -2))
+  const repair = before >= 2 ? { date: yesterday, days: before + 1 + (recordedToday ? 1 : 0) } : null
+  return { days: n, recordedToday, lastDate, repair }
+}
+
+/** a から b まで何日あるか（YYYY-MM-DD 同士） */
+export function daysBetween(a: string, b: string): number {
+  const t = (s: string) => {
+    const [y, m, d] = s.split('-').map(Number)
+    return Date.UTC(y, m - 1, d)
+  }
+  return Math.round((t(b) - t(a)) / 86400000)
 }
 
 function streak(input: Input): number {

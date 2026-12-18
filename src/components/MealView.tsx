@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { MealEntry, MealPreset, MealType, SavedProduct } from '../types'
-import { newId, today } from '../storage'
+import { addDays, newId, today } from '../storage'
 import DateNav from './DateNav'
 import type { FoodItem } from '../foodPhoto'
 import { searchFoods } from '../foods'
@@ -17,13 +17,24 @@ interface Props {
   onNeedKey: () => void
   products: Record<string, SavedProduct>
   setProducts: (fn: (prev: Record<string, SavedProduct>) => Record<string, SavedProduct>) => void
+  /** 最初に開く日（D-020。省略時は今日） */
+  initialDate?: string
+}
+
+function firstUnlogged(meals: MealEntry[], date: string): MealType {
+  const logged = loggedTypes(meals, date)
+  return mealTypes.find((t) => !logged.has(t.id))?.id ?? 'breakfast'
 }
 
 const presetKcal = (p: MealPreset) => p.items.reduce((s, i) => s + i.kcal, 0)
 
-export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey, products, setProducts }: Props) {
-  const [date, setDate] = useState(today())
-  const [type, setType] = useState<MealType>(() => suggestedMealType(new Date().getHours(), loggedTypes(meals, today())))
+export default function MealView({ meals, setMeals, presets, setPresets, apiKey, onNeedKey, products, setProducts, initialDate }: Props) {
+  // ホームの「昨日の食事を記録」から来たときは、その日を開く（D-020）
+  const [date, setDate] = useState(() => (initialDate && initialDate < today() ? initialDate : today()))
+  // 過去の日は時間帯に関係なく、まだ記録していない最初の食事（ふつうは朝食）から
+  const [type, setType] = useState<MealType>(() =>
+    date === today() ? suggestedMealType(new Date().getHours(), loggedTypes(meals, date)) : firstUnlogged(meals, date),
+  )
   const [name, setName] = useState('')
   const [kcal, setKcal] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
@@ -140,6 +151,15 @@ export default function MealView({ meals, setMeals, presets, setPresets, apiKey,
   return (
     <>
       <DateNav date={date} onChange={setDate} />
+      {date !== today() && (
+        <p className="hint center past-day">
+          📅 {Number(date.slice(5, 7))}/{Number(date.slice(8, 10))} の記録をつけています
+          {date === addDays(today(), -1) ? '（今日に戻るときは ›）' : ''}
+          {date < addDays(today(), -1) && (
+            <button type="button" className="link" onClick={() => setDate(today())}>今日に戻る</button>
+          )}
+        </p>
+      )}
 
       {barcodeOpen && (
         <BarcodeCard

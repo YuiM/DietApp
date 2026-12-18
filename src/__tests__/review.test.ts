@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { streakBadge, streakStatus, weeklyReview } from '../review'
+import { daysBetween, streakBadge, streakStatus, weeklyReview } from '../review'
 import type { MealEntry, MealType, WeightEntry } from '../types'
 
 const base = { exercises: [], activity: {}, useActiveEnergy: true, target: 1500 }
@@ -205,19 +205,55 @@ describe('連続記録の状態（D-012）', () => {
   const m = (date: string): MealEntry => ({ id: date, date, type: 'lunch', name: '定食', kcal: 600 })
 
   it('今日記録していれば、今日を含めて数える', () => {
-    expect(streakStatus({ weights: [w('2026-12-13')], meals: [m('2026-12-14')], exercises: [] }, '2026-12-14')).toEqual({ days: 2, recordedToday: true })
+    expect(streakStatus({ weights: [w('2026-12-13')], meals: [m('2026-12-14')], exercises: [] }, '2026-12-14')).toMatchObject({ days: 2, recordedToday: true })
   })
 
   it('今日まだなら昨日までの日数と「今日はまだ」を返す', () => {
-    expect(streakStatus({ weights: [w('2026-12-12')], meals: [m('2026-12-13')], exercises: [] }, '2026-12-14')).toEqual({ days: 2, recordedToday: false })
+    expect(streakStatus({ weights: [w('2026-12-12')], meals: [m('2026-12-13')], exercises: [] }, '2026-12-14')).toMatchObject({ days: 2, recordedToday: false })
   })
 
   it('一昨日で途切れていれば0日', () => {
-    expect(streakStatus({ weights: [w('2026-12-12')], meals: [], exercises: [] }, '2026-12-14')).toEqual({ days: 0, recordedToday: false })
+    expect(streakStatus({ weights: [w('2026-12-12')], meals: [], exercises: [] }, '2026-12-14')).toMatchObject({ days: 0, recordedToday: false })
   })
 
   it('運動だけの日も記録した日に数える', () => {
     const exercises = [{ id: 'e', date: '2026-12-14', name: '散歩', minutes: 20, kcal: 60 }]
-    expect(streakStatus({ weights: [], meals: [m('2026-12-13')], exercises }, '2026-12-14')).toEqual({ days: 2, recordedToday: true })
+    expect(streakStatus({ weights: [], meals: [m('2026-12-13')], exercises }, '2026-12-14')).toMatchObject({ days: 2, recordedToday: true })
+  })
+})
+
+describe('連続記録が途切れたとき（D-020）', () => {
+  const m = (date: string): MealEntry => ({ id: date, date, type: 'lunch', name: '定食', kcal: 600 })
+  const meals = (...dates: string[]) => dates.map(m)
+
+  it('昨日だけ抜けて、おとといまで3日続いていたら「昨日を記録すると4日」', () => {
+    const s = streakStatus({ weights: [], meals: meals('2026-12-14', '2026-12-15', '2026-12-16'), exercises: [] }, '2026-12-18')
+    expect(s.days).toBe(0)
+    expect(s.lastDate).toBe('2026-12-16')
+    expect(s.repair).toEqual({ date: '2026-12-17', days: 4 })
+  })
+
+  it('今日はもう記録していて昨日だけ抜けたら、今日の分も足して戻る日数を出す', () => {
+    const s = streakStatus({ weights: [], meals: meals('2026-12-15', '2026-12-16', '2026-12-18'), exercises: [] }, '2026-12-18')
+    expect(s.days).toBe(1)
+    expect(s.repair).toEqual({ date: '2026-12-17', days: 4 })
+  })
+
+  it('おとといまでが1日だけ、または2日以上空いたときは埋める案内を出さない', () => {
+    expect(streakStatus({ weights: [], meals: meals('2026-12-16'), exercises: [] }, '2026-12-18').repair).toBeNull()
+    const s = streakStatus({ weights: [], meals: meals('2026-12-10', '2026-12-11', '2026-12-12'), exercises: [] }, '2026-12-18')
+    expect(s.repair).toBeNull()
+    expect(s.lastDate).toBe('2026-12-12')
+  })
+
+  it('昨日も記録していれば埋める案内は出さない。記録がなければ lastDate は null', () => {
+    expect(streakStatus({ weights: [], meals: meals('2026-12-15', '2026-12-16', '2026-12-17'), exercises: [] }, '2026-12-18').repair).toBeNull()
+    expect(streakStatus({ weights: [], meals: [], exercises: [] }, '2026-12-18')).toEqual({ days: 0, recordedToday: false, lastDate: null, repair: null })
+  })
+
+  it('日数の差は月・年をまたいでも数える', () => {
+    expect(daysBetween('2026-12-12', '2026-12-18')).toBe(6)
+    expect(daysBetween('2026-12-30', '2027-01-02')).toBe(3)
+    expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2)
   })
 })
