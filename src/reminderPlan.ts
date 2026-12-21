@@ -30,10 +30,12 @@ export interface RecordState {
   mealToday: boolean
   /** 今日まだのときは昨日までの連続日数、記録済みなら今日を含む日数 */
   streak: number
+  /** 今日以降のお休みの日（D-021。その日は鳴らさない） */
+  restDates?: string[]
 }
 
 export function recordState(
-  input: { weights: WeightEntry[]; meals: MealEntry[]; exercises: ExerciseEntry[] },
+  input: { weights: WeightEntry[]; meals: MealEntry[]; exercises: ExerciseEntry[]; restDays?: string[] },
   date: string,
 ): RecordState {
   return {
@@ -41,6 +43,7 @@ export function recordState(
     weightToday: input.weights.some((w) => w.date === date),
     mealToday: input.meals.some((m) => m.date === date),
     streak: streakStatus(input, date).days,
+    restDates: (input.restDays ?? []).filter((d) => d >= date).sort(),
   }
 }
 
@@ -70,6 +73,7 @@ function body(kind: Kind, isToday: boolean, state: RecordState): string {
  * 予約する通知の一覧。
  * - 今日の分：その種類をもう記録していれば予約しない（体重は体重、食事は食事の記録で判断）。時刻を過ぎていれば予約しない
  * - 明日以降：毎日予約しておき、その日に記録したら予約し直しで消える
+ * - お休みの日（D-021）：その日は鳴らさない
  */
 export function planReminders(settings: ReminderSettings, state: RecordState, now: Date): PlannedReminder[] {
   const out: PlannedReminder[] = []
@@ -81,7 +85,9 @@ export function planReminders(settings: ReminderSettings, state: RecordState, no
     const recordedToday = kind === 'weight' ? state.weightToday : state.mealToday
     for (let i = 0; i < REMINDER_DAYS; i++) {
       if (i === 0 && recordedToday) continue
-      const [y, m, d] = addDays(state.date, i).split('-').map(Number)
+      const day = addDays(state.date, i)
+      if (state.restDates?.includes(day)) continue
+      const [y, m, d] = day.split('-').map(Number)
       const at = new Date(y, m - 1, d, hour, minute)
       if (at.getTime() <= now.getTime()) continue
       out.push({ id: KIND_BASE[kind] + i, title: titles[kind], body: body(kind, i === 0, state), at })

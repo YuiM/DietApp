@@ -16,6 +16,12 @@ const valid = {
 }
 
 describe('readBackup', () => {
+  it('お休みの日（D-021）も読み、日付でないものは取り除く', async () => {
+    const b = await readBackup(file({ ...valid, restDays: ['2026-12-17', '<script>', 3, '2026-12-17', '2026-12-01'] }))
+    expect(b.restDays).toEqual(['2026-12-01', '2026-12-17'])
+    expect((await readBackup(file(valid))).restDays).toBeUndefined()
+  })
+
   it('ワンタップ記録のピン留め・外した候補も読み、不正な値は取り除く（D-007 第4段階）', async () => {
     const quickPrefs = {
       pinned: { breakfast: [{ name: 'ヨーグルト', kcal: 90 }, { name: 'x', kcal: 'many' }], other: [{ name: 'y', kcal: 1 }] },

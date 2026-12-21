@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { daysBetween, streakBadge, streakStatus, weeklyReview } from '../review'
+import { canRest, daysBetween, normalizeRestDays, streakBadge, streakStatus, weeklyReview } from '../review'
 import type { MealEntry, MealType, WeightEntry } from '../types'
 
 const base = { exercises: [], activity: {}, useActiveEnergy: true, target: 1500 }
@@ -248,12 +248,63 @@ describe('連続記録が途切れたとき（D-020）', () => {
 
   it('昨日も記録していれば埋める案内は出さない。記録がなければ lastDate は null', () => {
     expect(streakStatus({ weights: [], meals: meals('2026-12-15', '2026-12-16', '2026-12-17'), exercises: [] }, '2026-12-18').repair).toBeNull()
-    expect(streakStatus({ weights: [], meals: [], exercises: [] }, '2026-12-18')).toEqual({ days: 0, recordedToday: false, lastDate: null, repair: null })
+    expect(streakStatus({ weights: [], meals: [], exercises: [] }, '2026-12-18')).toEqual({ days: 0, recordedToday: false, restToday: false, lastDate: null, repair: null })
   })
 
   it('日数の差は月・年をまたいでも数える', () => {
     expect(daysBetween('2026-12-12', '2026-12-18')).toBe(6)
     expect(daysBetween('2026-12-30', '2027-01-02')).toBe(3)
     expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2)
+  })
+})
+
+describe('連続記録のお休みの日（D-021）', () => {
+  const m = (date: string): MealEntry => ({ id: date, date, type: 'lunch', name: '定食', kcal: 600 })
+  const meals = (...dates: string[]) => dates.map(m)
+  const input = (restDays: string[], ...dates: string[]) => ({ weights: [], meals: meals(...dates), exercises: [], restDays })
+
+  it('昨日をお休みにすると連続は切れない（お休みの日は日数に数えない）', () => {
+    const s = streakStatus(input(['2026-12-17'], '2026-12-14', '2026-12-15', '2026-12-16'), '2026-12-18')
+    expect(s).toMatchObject({ days: 3, recordedToday: false, restToday: false, repair: null })
+    expect(streakStatus(input(['2026-12-17'], '2026-12-15', '2026-12-16', '2026-12-18'), '2026-12-18')).toMatchObject({ days: 3, recordedToday: true })
+  })
+
+  it('今日がお休みなら、今日まだでも昨日までの連続のまま。明日になっても続いている', () => {
+    const s = streakStatus(input(['2026-12-18'], '2026-12-16', '2026-12-17'), '2026-12-18')
+    expect(s).toMatchObject({ days: 2, restToday: true })
+    expect(streakStatus(input(['2026-12-18'], '2026-12-16', '2026-12-17', '2026-12-19'), '2026-12-19').days).toBe(3)
+  })
+
+  it('お休みの前後が空いていれば越えない（お休みだけでは続かない）', () => {
+    expect(streakStatus(input(['2026-12-17'], '2026-12-14', '2026-12-15'), '2026-12-18').days).toBe(0)
+  })
+
+  it('お休みにした日に記録したら、ふつうの記録の日として数える', () => {
+    expect(streakStatus(input(['2026-12-18'], '2026-12-17', '2026-12-18'), '2026-12-18')).toMatchObject({ days: 2, recordedToday: true, restToday: false })
+  })
+
+  it('お休みは7日に1回まで（前後6日以内にほかのお休みがあればできない）', () => {
+    expect(canRest([], '2026-12-18')).toBe(true)
+    expect(canRest(['2026-12-12'], '2026-12-18')).toBe(false)
+    expect(canRest(['2026-12-11'], '2026-12-18')).toBe(true)
+    expect(canRest(['2026-12-24'], '2026-12-18')).toBe(false)
+    expect(canRest(['2026-12-18'], '2026-12-18')).toBe(true)
+  })
+
+  it('保存する一覧は重複を除いて日付順にし、古いものから捨てる', () => {
+    expect(normalizeRestDays(['2026-12-18', '2026-12-01', '2026-12-18'])).toEqual(['2026-12-01', '2026-12-18'])
+    expect(normalizeRestDays(Array.from({ length: 70 }, (_, i) => `2026-01-${String(i).padStart(2, '0')}`))).toHaveLength(60)
+  })
+
+  it('週の振り返りの連続日数もお休みを越えて数える', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 18, 12))
+    try {
+      const args = { ...base, weights: [], meals: meals('2026-12-14', '2026-12-15', '2026-12-16') }
+      expect(weeklyReview(args).streak).toBe(0)
+      expect(weeklyReview({ ...args, restDays: ['2026-12-17'] }).streak).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

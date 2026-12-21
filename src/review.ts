@@ -48,6 +48,8 @@ interface Input {
   useActiveEnergy: boolean
   /** 目標摂取カロリー。体重がまだなく出せないときは null（目標の要る規則は飛ばす。D-014） */
   target: number | null
+  /** お休みの日（D-021。連続記録を切らずに越える日） */
+  restDays?: string[]
 }
 
 function burnedOn(date: string, { exercises, activity, useActiveEnergy }: Input) {
@@ -95,6 +97,8 @@ function week(end: string, input: Input): WeekStats {
 export interface StreakStatus {
   days: number
   recordedToday: boolean
+  /** 今日がお休みの日か（D-021。記録しなくても連続は切れない） */
+  restToday: boolean
   /** 今日より前で最後に記録した日（D-020。記録がなければ null） */
   lastDate: string | null
   /**
@@ -104,8 +108,24 @@ export interface StreakStatus {
   repair: { date: string; days: number } | null
 }
 
+/** お休みの日は「前のお休みから7日あける」（週に1回まで。D-021） */
+export const REST_GAP_DAYS = 7
+
+/**
+ * その日をお休みの日にできるか（D-021）。前後 6日以内にほかのお休みがあればできない。
+ * 記録のある日はお休みにしない（お休みは「記録できない日」のためのもの）
+ */
+export function canRest(restDays: readonly string[], date: string): boolean {
+  return !restDays.some((r) => r !== date && Math.abs(daysBetween(r, date)) < REST_GAP_DAYS)
+}
+
+/** 保存しておくお休みの日を整える（重複を除き、日付順・新しい 60件まで） */
+export function normalizeRestDays(restDays: readonly string[]): string[] {
+  return [...new Set(restDays)].sort().slice(-60)
+}
+
 export function streakStatus(
-  input: Pick<Input, 'weights' | 'meals' | 'exercises'>,
+  input: Pick<Input, 'weights' | 'meals' | 'exercises' | 'restDays'>,
   date = today(),
 ): StreakStatus {
   const days = new Set([
@@ -113,12 +133,14 @@ export function streakStatus(
     ...input.meals.map((m) => m.date),
     ...input.exercises.map((e) => e.date),
   ])
+  // お休みの日（D-021）は連続を切らずに越える。ただし日数には数えない（記録した日だけを数える）
+  const rest = new Set((input.restDays ?? []).filter((d) => !days.has(d)))
   const recordedToday = days.has(date)
   const runFrom = (from: string) => {
     let d = from
     let n = 0
-    while (days.has(d)) {
-      n++
+    while (days.has(d) || rest.has(d)) {
+      if (days.has(d)) n++
       d = addDays(d, -1)
     }
     return n
@@ -126,9 +148,9 @@ export function streakStatus(
   const n = runFrom(recordedToday ? date : addDays(date, -1))
   const lastDate = [...days].filter((d) => d < date).sort().pop() ?? null
   const yesterday = addDays(date, -1)
-  const before = days.has(yesterday) ? 0 : runFrom(addDays(date, -2))
+  const before = days.has(yesterday) || rest.has(yesterday) ? 0 : runFrom(addDays(date, -2))
   const repair = before >= 2 ? { date: yesterday, days: before + 1 + (recordedToday ? 1 : 0) } : null
-  return { days: n, recordedToday, lastDate, repair }
+  return { days: n, recordedToday, restToday: rest.has(date), lastDate, repair }
 }
 
 /** a から b まで何日あるか（YYYY-MM-DD 同士） */

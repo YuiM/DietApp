@@ -249,3 +249,11 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-allowance { margin: 0; font-size: 0.85rem; line-height: 1.45; }
 .quick-allowance.low { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); }
 .quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); white-space: nowrap; }
+/* 連続記録のお休みの日（D-021） */
+.streak-line.rest { border-left: 4px solid var(--muted); }
+.streak-repair .rest-button { margin-top: 8px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+.streak-repair .rest-hint { margin: 8px 0 0; font-size: 0.8rem; }
+.rest-note { margin: 6px 0 0; font-size: 0.85rem; line-height: 1.45; }
+.rest-note button.link, .rest-offer button.link { margin-left: 8px; padding: 0 4px; min-height: 44px; font-size: 0.85rem; color: var(--accent); background: none; border: none; }
+.rest-offer { margin: 2px 0 0; text-align: right; }
+.rest-offer button.link { margin-left: 0; }

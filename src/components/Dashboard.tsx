@@ -1,10 +1,10 @@
 import type { Review } from '../review'
 import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, QuickPrefs, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
-import { today } from '../storage'
+import { addDays, today } from '../storage'
 import WeightChart from './WeightChart'
 import { forecast } from '../trend'
-import { daysBetween, streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
+import { canRest, daysBetween, normalizeRestDays, streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
@@ -25,9 +25,11 @@ interface Props {
   setQuickPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
   onNavigate: (tab: 'weight' | 'meal' | 'exercise', opts?: { date?: string }) => void
+  restDays: string[]
+  setRestDays: (fn: (prev: string[]) => string[]) => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs, restDays, setRestDays }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -35,7 +37,16 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const fromHealth = useActiveEnergy && todayActivity?.activeKcal != null
   const burned = fromHealth ? todayActivity!.activeKcal! : manualBurned
 
-  const streakNow = streakStatus({ weights, meals, exercises }, d)
+  const streakNow = streakStatus({ weights, meals, exercises, restDays }, d)
+  // 記録した日はお休みに数えない（お休みにしたあと記録した日は、7日に1回の枠を使わない）
+  const recordedDates = new Set([...weights, ...meals, ...exercises].map((e) => e.date))
+  const usedRest = (list: string[]) => list.filter((r) => !recordedDates.has(r))
+  const rest = {
+    days: usedRest(restDays),
+    add: (day: string) =>
+      setRestDays((prev) => (canRest(usedRest(prev), day) ? normalizeRestDays([...usedRest(prev), day]) : prev)),
+    remove: (day: string) => setRestDays((prev) => prev.filter((r) => r !== day)),
+  }
   const quickLog = (next: Review['next'] = null, budget: { remaining: number; target: number } | null = null) => (
     <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} budget={budget} />
   )
@@ -43,7 +54,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   if (currentWeight === null) {
     // 体重がまだなくても、食事と運動はホームから記録できるようにする（D-009）。
     // 「次の一手」も目標の要らない規則だけで出す（D-014）
-    const next = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target: null }).next
+    const next = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target: null, restDays }).next
     return (
       <>
         <div className="card empty">
@@ -53,7 +64,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <section className="card">
           <h2>今日の記録</h2>
           <p className="hint">摂取 {eaten.toLocaleString()} kcal・運動 +{burned.toLocaleString()} kcal（残りのカロリーは体重を記録すると出ます）</p>
-          <StreakLine status={streakNow} date={d} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
+          <StreakLine status={streakNow} date={d} rest={rest} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
           {quickLog(next)}
         </section>
       </>
@@ -71,7 +82,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const recent = weights.slice(-30)
   const latestFat = [...weights].reverse().find((w) => w.bodyFatPct != null)?.bodyFatPct ?? null
   const fc = forecast(weights, profile.targetWeightKg)
-  const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target })
+  const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target, restDays })
 
   return (
     <>
@@ -96,7 +107,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
             {todayActivity?.sleepMin != null && `😴 睡眠 ${formatMinutes(todayActivity.sleepMin)}`}
           </p>
         )}
-        <StreakLine status={streakNow} date={d} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
+        <StreakLine status={streakNow} date={d} rest={rest} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
         {quickLog(review.next, { remaining, target })}
         <div className="row-buttons">
           <button onClick={() => onNavigate('meal')}>🍚 食事を記録</button>
@@ -175,20 +186,50 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
 /** 月/日（12/17）の形に */
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 
+type Rest = { days: string[]; add: (day: string) => void; remove: (day: string) => void }
+
 /**
  * ホームの連続記録の1行（D-012）。今日まだ記録していない日は、途切れる前に気づけるようにする。
  * 途切れたとき（D-020）：昨日だけ抜けたなら「昨日の分を記録」で戻せることを、何日も空いたなら責めずに「おかえりなさい」を出す
+ * お休みの日（D-021）：記録できない日を、前もって（明日）・あとから（昨日）「お休み」にして連続を切らずに越える。7日に1回まで
  */
-function StreakLine({ status, date, onFillYesterday }: { status: StreakStatus; date: string; onFillYesterday: (day: string) => void }) {
-  const { days, recordedToday, lastDate, repair } = status
+function StreakLine({ status, date, rest, onFillYesterday }: { status: StreakStatus; date: string; rest: Rest; onFillYesterday: (day: string) => void }) {
+  const { days, recordedToday, restToday, lastDate, repair } = status
+  const tomorrow = addDays(date, 1)
   const repairLine = repair && (
     <div className="streak-repair" role="note">
       <p>
         昨日（{md(repair.date)}）の記録が抜けています。昨日の分を記録すると<strong>{repair.days}日連続</strong>に戻ります
       </p>
       <button onClick={() => onFillYesterday(repair.date)}>📅 昨日の食事を記録</button>
+      {canRest(rest.days, repair.date) ? (
+        <button className="rest-button" onClick={() => rest.add(repair.date)}>
+          🛌 昨日はお休みにする（7日に1回まで）
+        </button>
+      ) : (
+        <p className="hint rest-hint">お休みの日は7日に1回までです（この7日のうちに使っています）</p>
+      )}
     </div>
   )
+  // 今日・明日のお休みの表示と取り消し
+  const restNote = (day: string, label: string) => (
+    <p className="rest-note" role="note">
+      <span aria-hidden="true">🛌 </span>
+      {label}（{md(day)}）はお休みの日です。記録しなくても連続記録は切れません
+      <button className="link" onClick={() => rest.remove(day)}>取り消す</button>
+    </p>
+  )
+  if (restToday && !recordedToday) {
+    return (
+      <>
+        <p className="streak-line rest">
+          <span aria-hidden="true">🛌 </span>
+          今日はお休みの日。{days > 0 ? `${days}日連続はそのまま続きます` : '連続記録は切れません'}（記録してもかまいません）
+        </p>
+        {restNote(date, '今日')}
+      </>
+    )
+  }
   if (days === 0) {
     if (repairLine) return repairLine
     if (lastDate) {
@@ -204,6 +245,8 @@ function StreakLine({ status, date, onFillYesterday }: { status: StreakStatus; d
   }
   if (recordedToday) {
     const badge = streakBadge(days)
+    // 前もってお休み（D-021）：今日の記録が済んでいて、2日以上続いているときだけ出す（はじめたばかりの人には出さない）
+    const tomorrowRest = rest.days.includes(tomorrow)
     return (
       <>
         <p className="streak-line done">
@@ -212,6 +255,16 @@ function StreakLine({ status, date, onFillYesterday }: { status: StreakStatus; d
           {badge && days >= 3 && <span className="badge streak-badge">{badge}</span>}
         </p>
         {repairLine}
+        {tomorrowRest
+          ? restNote(tomorrow, '明日')
+          : days >= 2 &&
+            canRest(rest.days, tomorrow) && (
+              <p className="rest-offer">
+                <button className="link" onClick={() => rest.add(tomorrow)}>
+                  🛌 明日は記録できない？ お休みの日にする
+                </button>
+              </p>
+            )}
       </>
     )
   }

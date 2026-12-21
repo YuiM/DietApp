@@ -38,6 +38,8 @@ export default function App() {
   })
   const [presets, setPresets] = useLocalStorage<MealPreset[]>('diet.presets', [])
   const [quickPrefs, setQuickPrefs] = useLocalStorage<QuickPrefs>('diet.quickPrefs', emptyPrefs())
+  // 連続記録のお休みの日（D-021）。YYYY-MM-DD の一覧
+  const [restDays, setRestDays] = useLocalStorage<string[]>('diet.restDays', [])
   const [apiKey, setApiKey] = useLocalStorage<string>('diet.apiKey', '')
   const [products, setProducts] = useLocalStorage<Record<string, SavedProduct>>('diet.products', {})
   const [reminders, setReminders] = useLocalStorage<ReminderSettings>('diet.reminders', {
@@ -104,13 +106,14 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
-  const record = useMemo(() => recordState({ weights, meals, exercises }, day), [weights, meals, exercises, day])
+  const record = useMemo(() => recordState({ weights, meals, exercises, restDays }, day), [weights, meals, exercises, restDays, day])
+  const restKey = record.restDates?.join(',') ?? ''
   const anyReminder = reminders.weight.enabled || reminders.meal.enabled
   useEffect(() => {
     if (!anyReminder || !remindersSupported()) return
     applyReminders(reminders, record).catch(() => {})
     // record は中身が同じなら予約し直さない（依存は中身の値で持つ）
-  }, [anyReminder, reminders, record.date, record.weightToday, record.mealToday, record.streak])
+  }, [anyReminder, reminders, record.date, record.weightToday, record.mealToday, record.streak, restKey])
 
   const resetAll = () => {
     setProfile(null)
@@ -121,6 +124,7 @@ export default function App() {
     setHealth({ enabled: false, useActiveEnergy: true })
     setPresets([])
     setQuickPrefs(emptyPrefs())
+    setRestDays([])
     setProducts({})
     setApiKey('')
     const off = { weight: { ...reminders.weight, enabled: false }, meal: { ...reminders.meal, enabled: false } }
@@ -137,6 +141,7 @@ export default function App() {
     setActivity(b.activity)
     if (b.presets) setPresets(b.presets)
     if (b.quickPrefs) setQuickPrefs(b.quickPrefs)
+    if (b.restDays) setRestDays(b.restDays)
     if (b.products) setProducts(b.products)
   }
 
@@ -163,6 +168,8 @@ export default function App() {
         setExercises={setExercises}
         quickPrefs={quickPrefs}
         setQuickPrefs={setQuickPrefs}
+        restDays={restDays}
+        setRestDays={setRestDays}
         onNavigate={(t, opts) => {
           setMealDate(opts?.date)
           setTab(t)
@@ -226,7 +233,7 @@ export default function App() {
             <ReminderSection settings={reminders} setSettings={setReminders} record={record} />
             <AiSection apiKey={apiKey} setApiKey={setApiKey} />
             <DataSection
-              data={{ profile, weights, meals, exercises, activity, presets, products, quickPrefs }}
+              data={{ profile, weights, meals, exercises, activity, presets, products, quickPrefs, restDays }}
               onImport={importBackup}
               onReset={resetAll}
             />

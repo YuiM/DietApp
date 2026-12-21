@@ -28,7 +28,15 @@ export default function WeeklyReview({ review, children }: { review: Review; chi
           {badge && <span className="badge streak-badge">{badge}</span>}
         </span>
       </div>
-      {streak === 0 && <p className="hint center">今日の記録をつけて、連続記録をはじめましょう</p>}
+      {streak === 0 &&
+        (w.recordedDays > 0 ? (
+          // 途切れても、この1週間に記録した日があれば責めずに数える（D-021(b)）
+          <p className="hint center welcome-week">
+            👋 おかえりなさい。この1週間は {w.recordedDays}/7日 記録しています。今日の記録で、また連続がはじまります
+          </p>
+        ) : (
+          <p className="hint center">今日の記録をつけて、連続記録をはじめましょう</p>
+        ))}
 
       {review.prev && (
         <div className={`prev-step ${review.prev.done ? 'done' : ''}`} data-testid="prev-step">

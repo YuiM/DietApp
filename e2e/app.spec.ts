@@ -540,6 +540,75 @@ test('連続記録が昨日だけ途切れたら、ホームから昨日の食�
   await expect(page.locator('.date-nav input[type="date"]')).toHaveValue('2026-12-18')
 })
 
+test('昨日をあとから「お休みの日」にすると連続が切れず、7日に1回まで（D-021）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T12:30:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    const meals = [14, 15, 16].map((n) => ({ id: `l${n}`, date: `2026-12-${n}`, type: 'lunch', name: 'テスト定食', kcal: 700 }))
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const repair = page.locator('.streak-repair')
+  await repair.getByRole('button', { name: '🛌 昨日はお休みにする（7日に1回まで）' }).click()
+  await expect(repair).toHaveCount(0)
+  await expect(page.locator('.streak-line')).toHaveText('🔥 3日連続中・今日はまだ。1つ記録すると4日に')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('diet.restDays') ?? '[]'))).toEqual(['2026-12-17'])
+
+  // 今日記録しても、7日以内にお休みを使ったので「明日をお休みに」は出さない
+  await page.locator('.quick-log button').filter({ hasText: 'テスト定食' }).first().click()
+  await expect(page.locator('.streak-line')).toContainText('4日連続で記録中・今日は記録済み')
+  await expect(page.locator('.rest-offer')).toHaveCount(0)
+
+  // 再読み込みしても残る
+  await page.reload()
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.streak-line')).toContainText('4日連続で記録中')
+})
+
+test('前もって明日を「お休みの日」にでき、取り消せる。お休みの日は記録しなくても連続のまま（D-021）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T20:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    const meals = [16, 17, 18].map((n) => ({ id: `l${n}`, date: `2026-12-${n}`, type: 'lunch', name: 'テスト定食', kcal: 700 }))
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  await page.getByRole('button', { name: '🛌 明日は記録できない？ お休みの日にする' }).click()
+  const note = page.locator('.rest-note')
+  await expect(note).toContainText('明日（12/19）はお休みの日です。記録しなくても連続記録は切れません')
+  await note.getByRole('button', { name: '取り消す' }).click()
+  await expect(note).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('diet.restDays') ?? '[]'))).toEqual([])
+  await page.getByRole('button', { name: '🛌 明日は記録できない？ お休みの日にする' }).click()
+
+  // 翌日（お休みの日）：記録していなくても連続はそのまま
+  await page.clock.setFixedTime(new Date('2026-12-19T20:00:00+09:00'))
+  await page.reload()
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.streak-line')).toHaveText('🛌 今日はお休みの日。3日連続はそのまま続きます（記録してもかまいません）')
+  await expect(page.locator('.rest-note')).toContainText('今日（12/19）はお休みの日です')
+})
+
+test('連続が途切れても、週の振り返りは責めずにこの1週間の記録日数を出す（D-021(b)）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T08:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    localStorage.setItem('diet.weights', JSON.stringify([{ id: 'w', date: '2026-12-13', weightKg: 70 }]))
+    const meals = [13, 14, 15].map((n) => ({ id: `l${n}`, date: `2026-12-${n}`, type: 'lunch', name: 'テスト定食', kcal: 700 }))
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+  await expect(page.locator('.welcome-week')).toHaveText('👋 おかえりなさい。この1週間は 3/7日 記録しています。今日の記録で、また連続がはじまります')
+})
+
 test('何日も空いたあとは「おかえりなさい」と最後の記録日を出す（D-020）', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-18T08:00:00+09:00'))
   await blockExternal(page)
