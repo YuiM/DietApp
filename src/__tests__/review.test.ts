@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { canRest, daysBetween, normalizeRestDays, streakBadge, streakStatus, weeklyReview } from '../review'
 import type { MealEntry, MealType, WeightEntry } from '../types'
+import { addDays } from '../storage'
 
 const base = { exercises: [], activity: {}, useActiveEnergy: true, target: 1500 }
 
@@ -293,7 +294,18 @@ describe('連続記録のお休みの日（D-021）', () => {
 
   it('保存する一覧は重複を除いて日付順にし、古いものから捨てる', () => {
     expect(normalizeRestDays(['2026-12-18', '2026-12-01', '2026-12-18'])).toEqual(['2026-12-01', '2026-12-18'])
-    expect(normalizeRestDays(Array.from({ length: 70 }, (_, i) => `2026-01-${String(i).padStart(2, '0')}`))).toHaveLength(60)
+    const weekly = Array.from({ length: 70 }, (_, i) => addDays('2026-01-01', i * 7))
+    expect(normalizeRestDays(weekly)).toEqual(weekly.slice(-60))
+  })
+
+  it('7日に1回を満たさないお休みは古い順に間引く（細工したバックアップで連続を作れない）', () => {
+    const daily = Array.from({ length: 60 }, (_, i) => addDays('2026-10-01', i))
+    const kept = normalizeRestDays(daily)
+    expect(kept).toHaveLength(9)
+    expect(kept.slice(0, 2)).toEqual(['2026-10-01', '2026-10-08'])
+    const at = (restDays: string[]) => streakStatus({ weights: [], meals: meals('2026-09-30'), exercises: [], restDays }, '2026-11-30').days
+    expect(at(daily)).toBe(1) // 間引かないと2か月記録がなくても続いてしまう
+    expect(at(kept)).toBe(0)
   })
 
   it('週の振り返りの連続日数もお休みを越えて数える', () => {

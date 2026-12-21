@@ -119,9 +119,17 @@ export function canRest(restDays: readonly string[], date: string): boolean {
   return !restDays.some((r) => r !== date && Math.abs(daysBetween(r, date)) < REST_GAP_DAYS)
 }
 
-/** 保存しておくお休みの日を整える（重複を除き、日付順・新しい 60件まで） */
+/**
+ * 保存しておくお休みの日を整える（重複を除き、日付順・新しい 60件まで）。
+ * 「7日に1回」を満たさないものは古い順に見て間引く（細工したバックアップで連続を作れないように。確認役の指摘）
+ */
 export function normalizeRestDays(restDays: readonly string[]): string[] {
-  return [...new Set(restDays)].sort().slice(-60)
+  const kept: string[] = []
+  for (const d of [...new Set(restDays)].sort()) {
+    const last = kept.at(-1)
+    if (last == null || daysBetween(last, d) >= REST_GAP_DAYS) kept.push(d)
+  }
+  return kept.slice(-60)
 }
 
 export function streakStatus(

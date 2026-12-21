@@ -6,7 +6,7 @@
 - シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○（文字200% はみ出し 0px・44px 未満 0個）、E2E 27件 ○（TZ=UTC）、アプリ内ブラウザ 375px で「昨日はお休みにする」と「明日をお休みの日にする → 取り消す」を目視
   - P1/P2/P5：旅行や飲み会で1日記録できないと、何日続けていても連続が0日に戻る。前もって休むことも、あとから「休んだ」とすることもできない ×→○（D-021 段階2）
   - P1/P5：連続が0日のときの週の振り返りカードが「今日の記録をつけて、連続記録をはじめましょう」だけで、この1週間に記録した分が見えない ×→○（D-021(b)）
-- 対応: D-021（目玉）`src/review.ts`（`streakStatus` の `restDays`・`restToday`、`canRest`・`normalizeRestDays`）・`reminderPlan.ts`・`Dashboard.tsx`（`StreakLine`）・`WeeklyReview.tsx`・`backup.ts`・`App.tsx`（`diet.restDays`）・`index.css`
+- 対応: D-021（目玉）`src/review.ts`（`streakStatus` の `restDays`・`restToday`、`canRest`・`normalizeRestDays`）・`reminderPlan.ts`・`Dashboard.tsx`（`StreakLine`）・`WeeklyReview.tsx`・`backup.ts`・`App.tsx`（`diet.restDays`）・`index.css`。確認役の指摘 2件（軽微）を直した：`normalizeRestDays` で7日に1回を満たさないお休みを間引く（細工したバックアップで連続を作れない）、昨日のお休みにも「取り消す」。全データ消去で `diet.restDays` が消えるテストはまだない
 - 次回候補:
   - D-022（目安内の候補を1行）・D-023（声で記録 段階1）・D-024（続き具合を測る）、D-021 の残り（通知文・お休みの一覧）、有人で D-015・D-002・D-010・D-001
 

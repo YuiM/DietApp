@@ -196,6 +196,7 @@ type Rest = { days: string[]; add: (day: string) => void; remove: (day: string) 
 function StreakLine({ status, date, rest, onFillYesterday }: { status: StreakStatus; date: string; rest: Rest; onFillYesterday: (day: string) => void }) {
   const { days, recordedToday, restToday, lastDate, repair } = status
   const tomorrow = addDays(date, 1)
+  const yesterday = addDays(date, -1)
   const repairLine = repair && (
     <div className="streak-repair" role="note">
       <p>
@@ -219,6 +220,8 @@ function StreakLine({ status, date, rest, onFillYesterday }: { status: StreakSta
       <button className="link" onClick={() => rest.remove(day)}>取り消す</button>
     </p>
   )
+  // あとからお休みにした昨日も取り消せるようにする（押し間違いで7日間の枠を使わないように。確認役の指摘）
+  const yesterdayNote = rest.days.includes(yesterday) && restNote(yesterday, '昨日')
   if (restToday && !recordedToday) {
     return (
       <>
@@ -255,6 +258,7 @@ function StreakLine({ status, date, rest, onFillYesterday }: { status: StreakSta
           {badge && days >= 3 && <span className="badge streak-badge">{badge}</span>}
         </p>
         {repairLine}
+        {yesterdayNote}
         {tomorrowRest
           ? restNote(tomorrow, '明日')
           : days >= 2 &&
@@ -269,9 +273,12 @@ function StreakLine({ status, date, rest, onFillYesterday }: { status: StreakSta
     )
   }
   return (
-    <p className="streak-line todo">
-      <span aria-hidden="true">🔥 </span>
-      {days}日連続中・<strong>今日はまだ</strong>。1つ記録すると{days + 1}日に
-    </p>
+    <>
+      <p className="streak-line todo">
+        <span aria-hidden="true">🔥 </span>
+        {days}日連続中・<strong>今日はまだ</strong>。1つ記録すると{days + 1}日に
+      </p>
+      {yesterdayNote}
+    </>
   )
 }

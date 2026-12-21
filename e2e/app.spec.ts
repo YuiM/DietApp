@@ -557,6 +557,15 @@ test('昨日をあとから「お休みの日」にすると連続が切れず�
   await expect(page.locator('.streak-line')).toHaveText('🔥 3日連続中・今日はまだ。1つ記録すると4日に')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('diet.restDays') ?? '[]'))).toEqual(['2026-12-17'])
 
+  // 押し間違えたら取り消せる（確認役の指摘）→ もう一度お休みにする
+  const note = page.locator('.rest-note')
+  await expect(note).toContainText('昨日（12/17）はお休みの日です')
+  await note.getByRole('button', { name: '取り消す' }).click()
+  await expect(repair).toContainText('昨日の分を記録すると4日連続に戻ります')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('diet.restDays') ?? '[]'))).toEqual([])
+  await repair.getByRole('button', { name: '🛌 昨日はお休みにする（7日に1回まで）' }).click()
+  await expect(page.locator('.streak-line')).toHaveText('🔥 3日連続中・今日はまだ。1つ記録すると4日に')
+
   // 今日記録しても、7日以内にお休みを使ったので「明日をお休みに」は出さない
   await page.locator('.quick-log button').filter({ hasText: 'テスト定食' }).first().click()
   await expect(page.locator('.streak-line')).toContainText('4日連続で記録中・今日は記録済み')
