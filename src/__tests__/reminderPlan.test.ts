@@ -10,7 +10,7 @@ const weight = (date: string): WeightEntry => ({ id: date, date, weightKg: 70 })
 describe('recordState', () => {
   it('今日の体重・食事の有無と連続日数', () => {
     const s = recordState({ weights: [weight('2026-12-15')], meals: [meal('2026-12-14')], exercises: [] }, '2026-12-15')
-    expect(s).toEqual({ date: '2026-12-15', weightToday: true, mealToday: false, streak: 2 })
+    expect(s).toEqual({ date: '2026-12-15', weightToday: true, mealToday: false, streak: 2, restDates: [] })
   })
 })
 
@@ -63,5 +63,16 @@ describe('planReminders（記録した日は鳴らない）', () => {
     expect(ids).toContain(2)
     const plan = planReminders(on, recordState({ weights: [], meals: [], exercises: [] }, '2026-12-15'), morning)
     expect(plan.every((p) => ids.includes(p.id))).toBe(true)
+  })
+})
+
+describe('お休みの日（D-021）', () => {
+  it('お休みの日は体重・食事とも鳴らさない（ほかの日は残る）', () => {
+    const state = recordState({ weights: [], meals: [], exercises: [], restDays: ['2026-12-10', '2026-12-16'] }, '2026-12-15')
+    expect(state.restDates).toEqual(['2026-12-16'])
+    const plan = planReminders(on, state, morning)
+    expect(plan).toHaveLength((REMINDER_DAYS - 1) * 2)
+    expect(plan.some((p) => p.at.getDate() === 16)).toBe(false)
+    expect(plan.some((p) => p.at.getDate() === 15)).toBe(true)
   })
 })

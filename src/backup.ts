@@ -1,5 +1,6 @@
 import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, MealType, Profile, QuickPrefs, SavedProduct, WeightEntry } from './types'
 import { today } from './storage'
+import { normalizeRestDays } from './review'
 
 export interface BackupData {
   app: 'diet-app'
@@ -13,6 +14,8 @@ export interface BackupData {
   presets?: MealPreset[]
   products?: Record<string, SavedProduct>
   quickPrefs?: QuickPrefs
+  /** 連続記録のお休みの日（D-021） */
+  restDays?: string[]
 }
 
 /** ファイルを共有シート (iOS) またはダウンロードで書き出す */
@@ -226,5 +229,6 @@ export async function readBackup(file: File): Promise<BackupData> {
     presets: Array.isArray(data.presets) ? list(data.presets, parsePreset, 1000) : undefined,
     products: parseProducts(data.products),
     quickPrefs: parseQuickPrefs(data.quickPrefs),
+    restDays: Array.isArray(data.restDays) ? normalizeRestDays(data.restDays.slice(0, 1000).filter(isDate)) : undefined,
   })
 }
