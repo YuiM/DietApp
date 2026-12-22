@@ -772,7 +772,7 @@ test.describe('文字を大きくしている人（D-026）', () => {
     await page.evaluate(() => {
       // 字幅の広いフォントの端末（Android・CI の Linux）でもはみ出さないよう、字間も広げて確かめる
       const css = new CSSStyleSheet()
-      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.12em !important }')
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
       document.adoptedStyleSheets = [css]
     })
     for (const name of ['ホーム', '体重', '食事', '運動', '設定']) {
