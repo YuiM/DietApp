@@ -759,18 +759,33 @@ test('いつもの夕食が目安を超える日は、目安内の候補を先�
   await expect(fit).toHaveCount(0)
 })
 
-test('文字を200%にしても、どの画面も横にはみ出さない（D-026）', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 })
-  await blockExternal(page)
-  await register(page)
-  await page.getByPlaceholder('例: 65.4').fill('70')
-  await page.getByRole('button', { name: '記録する', exact: true }).click()
-  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
-  for (const name of ['ホーム', '体重', '食事', '運動', '設定']) {
-    await tab(page, name).click()
-    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-    expect(over, `${name}のはみ出し`).toBe(0)
-  }
+test.describe('文字を大きくしている人（D-026）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  test('文字を200%にしても、どの画面も横にはみ出さない', async ({ page }) => {
+    // 止まったときに、どの操作かがログに残るようにする
+    page.setDefaultTimeout(5000)
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await page.evaluate(() => {
+      // 字幅の広いフォントの端末（Android・CI の Linux）でもはみ出さないよう、字間も広げて確かめる
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.12em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    for (const name of ['ホーム', '体重', '食事', '運動', '設定']) {
+      await tab(page, name).click()
+      // スマホのエミュレーションでは、はみ出すと innerWidth も一緒に広がって差が 0 のままになる。画面の幅 375 と比べる
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > 376)
+          .map((e) => `${e.tagName} ${(e.textContent ?? '').trim().slice(0, 12)}`),
+      )
+      expect(wide, `${name}ではみ出す部品`).toEqual([])
+    }
+  })
 })
 
 test('すべてのデータを削除すると、記録もお休みの日も端末に残らない（D-021）', async ({ page }) => {

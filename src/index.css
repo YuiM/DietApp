@@ -117,7 +117,7 @@ button.full { width: 100%; margin-top: 8px; }
 .down { color: var(--down); font-size: 0.85rem; }
 
 .date-nav { display: flex; gap: 8px; align-items: center; }
-.date-nav input { text-align: center; background: var(--card); }
+.date-nav input { flex: 1; min-width: 0; padding-inline: 4px; text-align: center; background: var(--card); } /* min-width: 0 がないと、文字を大きくしたとき › が画面の外に出る */
 .date-nav button { font-size: 1.2rem; padding: 6px 14px; }
 
 .chart { width: 100%; height: auto; display: block; }
