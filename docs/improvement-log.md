@@ -1,5 +1,17 @@
 # 改善ログ（新しい順）
 
+## 2026-12-23（定期実行 07時）
+- セキュリティ: SAST 0件 / DAST 本番 合格（12/16）/ Dependabot PR 0件・alert 0件 / audit 0件
+- CI/CD: main 直近 6 run 成功。ワークフロー変更なし
+- シミュレーター: 起動中の端末なし（無人）→ 未検証。Web の通し `scripts/persona-walkthrough.mjs` で 5人 ○、E2E 30件 ○（TZ=UTC）、Chrome 375px でライト・ダーク・文字200% を目視
+  - P1/P2：いつもの夕食に「目安 +800」と印が付くだけで、では何なら収まるのかを自分で探す ×→○（D-022 段階1）
+  - P5：文字150%以上でホームが横にはみ出す（150% 21px・200% 120px）×→○（D-026。前からあったバグ）
+  - 通しのスクリプトが、Playwright の更新（#31）のあとブラウザが見つからず止まる ×→○（E2E と同じく手元の Chrome を使う）
+- 対応: D-022（目玉）`src/quickLog.ts`（`fitSuggestion`）・`QuickLog.tsx`（`FitButton`）・`index.css`、D-026 `.row-buttons`。全データ削除で `diet.restDays` が消えるテストを追加（12/21 の残り）
+- 12/19・12/21 などの「文字200% はみ出し 0px」は体重の画面だけの値だった。今回から5つの画面すべてで測る
+- 次回候補:
+  - D-023（声で記録 段階1）・D-024（続き具合を測る）、D-022・D-021 の残り、有人で D-015・D-002・D-010・D-001
+
 ## 2026-12-21（定期実行 10時）
 - セキュリティ: SAST 0件（code scanning の未解決 0）/ Dependabot alert 0件 / audit 0件。Dependabot PR #30（actions）・#31（npm 6件）を CI 合格でマージ
 - CI/CD: main 直近 6 run 成功。ワークフロー変更なし

@@ -88,7 +88,7 @@ button.danger { color: var(--danger); border-color: var(--danger); background: t
 button.full { width: 100%; margin-top: 8px; }
 .form button.full { margin-top: 0; }
 .icon-btn { border: none; background: none; color: var(--muted); padding: 4px 8px; }
-.row-buttons { display: flex; gap: 8px; margin-top: 12px; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .row-buttons button { flex: 1; }
 
 .segmented { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; gap: 3px; }
@@ -248,6 +248,10 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-next { margin: 6px 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
 .quick-allowance { margin: 0; font-size: 0.85rem; line-height: 1.45; }
 .quick-allowance.low { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); }
+.quick-fit { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.quick-fit-label { font-weight: 700; }
+.quick-fit .muted { color: inherit; white-space: nowrap; } /* 薄い緑の上では --muted のコントラストが 4.5 に届かない */
+.quick-fit[aria-disabled="true"] { opacity: 0.7; cursor: default; }
 .quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); white-space: nowrap; }
 /* 連続記録のお休みの日（D-021） */
 .streak-line.rest { border-left: 4px solid var(--muted); }

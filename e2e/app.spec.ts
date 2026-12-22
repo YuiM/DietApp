@@ -708,3 +708,87 @@ test('ホームのワンタップ記録に「この食事の目安」が出て�
   await card.getByRole('button', { name: '間食' }).click()
   await expect(line).toContainText('今日の残りの分')
 })
+
+test('いつもの夕食が目安を超える日は、目安内の候補を先に1つ出して1タップで記録し、取り消せる（D-022）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T19:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('70')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+  await page.evaluate(() => {
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    const add = (day: number, type: string, name: string, kcal: number) =>
+      meals.push({ id: `${day}-${type}-${name}`, date: `2026-12-${day}`, type, name, kcal })
+    for (const day of [18, 20]) {
+      add(day, 'dinner', 'テスト焼き魚', 250)
+      add(day, 'dinner', 'テストごはん', 240)
+    }
+    add(22, 'dinner', 'テスト特盛ラーメン', 2900)
+    add(22, 'dinner', 'テスト餃子', 400)
+    add(22, 'lunch', 'テスト弁当', 600)
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const card = page.locator('.quick-log')
+  const fit = card.locator('.quick-fit')
+  await expect(fit).toContainText('目安内なら テスト焼き魚・テストごはん 30日で2回')
+  await expect(fit).toHaveAccessibleName('目安に収まる夕食：テスト焼き魚・テストごはん（490 kcal）を記録')
+  // 「前回と同じ」（目安を超える）より上に出る
+  const lastSet = card.getByRole('button', { name: /前回の夕食と同じ/ })
+  await expect(lastSet).toContainText('目安 +')
+  expect((await fit.boundingBox())!.y).toBeLessThan((await lastSet.boundingBox())!.y)
+  expect((await fit.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+  // 二度押ししても1回しか記録されず、行は残る（下の候補が指の下にずれてこない）
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals')!).filter((m: { date: string }) => m.date === '2026-12-23').length)
+  await fit.dblclick()
+  await expect(fit).toContainText('✓ 記録済み')
+  await expect(fit).toHaveAttribute('aria-disabled', 'true')
+  expect(await stored()).toBe(2)
+  await expect(card.getByRole('status')).toContainText('夕食に「テスト焼き魚・テストごはん」を記録しました（490 kcal）')
+
+  await card.getByRole('button', { name: '取り消す' }).click()
+  await expect(fit).toContainText('目安内なら')
+  expect(await stored()).toBe(0)
+
+  // いちばん上の候補が目安に収まる昼食では、余計な行を足さない
+  await card.getByRole('button', { name: '昼食' }).click()
+  await expect(card.getByRole('button', { name: /昼食にテスト弁当/ })).toBeVisible()
+  await expect(fit).toHaveCount(0)
+})
+
+test('文字を200%にしても、どの画面も横にはみ出さない（D-026）', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('70')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
+  for (const name of ['ホーム', '体重', '食事', '運動', '設定']) {
+    await tab(page, name).click()
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(over, `${name}のはみ出し`).toBe(0)
+  }
+})
+
+test('すべてのデータを削除すると、記録もお休みの日も端末に残らない（D-021）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T12:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    localStorage.setItem('diet.meals', JSON.stringify([{ id: 'a', date: '2026-12-22', type: 'lunch', name: 'テスト弁当', kcal: 500 }]))
+    localStorage.setItem('diet.restDays', JSON.stringify(['2026-12-21']))
+    localStorage.setItem('diet.quickPrefs', JSON.stringify({ pinned: { lunch: [{ name: 'テスト弁当', kcal: 500 }] }, hidden: {} }))
+  })
+  await page.reload()
+  await tab(page, '設定').click()
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'すべてのデータを削除' }).click()
+  await expect(page.getByRole('heading', { name: 'ようこそ 👋' })).toBeVisible()
+  const left = await page.evaluate(() => ({ rest: localStorage.getItem('diet.restDays'), all: JSON.stringify({ ...localStorage }) }))
+  expect(JSON.parse(left.rest ?? '[]')).toEqual([])
+  expect(left.all).not.toContain('テスト弁当')
+  expect(left.all).not.toContain('2026-12-21')
+})

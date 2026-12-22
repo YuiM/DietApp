@@ -4,6 +4,8 @@ import type { NextStep } from '../review'
 import { newId } from '../storage'
 import {
   ALLOWANCE_LOW,
+  FREQUENT_DAYS,
+  fitSuggestion,
   hideItem,
   mealAllowance,
   overAllowance,
@@ -18,6 +20,7 @@ import {
   suggestedMealType,
   togglePin,
   unhideAll,
+  type FitPick,
   type MealAllowance,
   type QuickExercise,
   type QuickItem,
@@ -66,6 +69,9 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
   const [lateNote, setLateNote] = useState(initial.late)
   const [added, setAdded] = useState<Added | null>(null)
   const [editing, setEditing] = useState(false)
+  // 食事を記録したら、出していた「目安内なら」の行をそのまま残す（行が消えると下の候補が指の下に
+  // ずれてきて、二度押しで別のものを記録してしまうため）。取り消す・区分を変えると元に戻る
+  const [keptFit, setKeptFit] = useState<{ pick: FitPick; recorded: boolean } | null>(null)
 
   const done = loggedTypes(meals, date)
   const names = loggedNames(meals, type, date)
@@ -80,6 +86,10 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
     const over = overAllowance(kcal, allowance)
     return over > 0 ? `（目安を${over.toLocaleString()} kcal超えます）` : ''
   }
+  // 目安内の候補（D-022）：いちばん上に出ている候補が目安を超えるときだけ、先に1つ出す（収まっているなら足さない）
+  const topKcal = lastSet?.kcal ?? (shownPresets[0] ? sumKcal(shownPresets[0].items) : frequent[0]?.kcal ?? 0)
+  const wantsFit = !done.has(type) && overAllowance(topKcal, allowance) > 0
+  const fit = keptFit?.pick ?? (wantsFit ? fitSuggestion(meals, presets, type, date, allowance, prefs) : null)
   const lastSetDone = lastSet !== null && lastSet.items.every((i) => names.has(i.name))
 
   const remember = (ids: { mealIds?: string[]; exerciseIds?: string[] }, text: string) =>
@@ -90,7 +100,8 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
       text,
     }))
 
-  const addMeal = (items: QuickItem[], text: string) => {
+  const addMeal = (items: QuickItem[], text: string, viaFit = false) => {
+    if (fit) setKeptFit((k) => k ?? { pick: fit, recorded: viaFit })
     const entries = items.map((i) => ({ id: newId(), date, type, name: i.name, kcal: i.kcal }))
     setMeals((prev) => [...prev, ...entries])
     remember({ mealIds: entries.map((e) => e.id) }, `${label}に「${text}」を記録しました（${sumKcal(items).toLocaleString()} kcal）`)
@@ -109,6 +120,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
     if (mealIds.size) setMeals((prev) => prev.filter((m) => !mealIds.has(m.id)))
     if (exerciseIds.size) setExercises((prev) => prev.filter((e) => !exerciseIds.has(e.id)))
     setAdded(null)
+    setKeptFit(null)
   }
 
   const nothingToShow = !lastSet && shownPresets.length === 0 && frequent.length === 0
@@ -126,6 +138,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
             onClick={() => {
               setType(t.id)
               setAdded(null)
+              setKeptFit(null)
               setLateNote(false)
               setEditing(false)
             }}
@@ -136,13 +149,21 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
         ))}
       </div>
       {lateNote && !done.has(type) && <p className="hint quick-late">今日の{label}がまだなので、{label}を選んでいます。</p>}
-      {nextStep?.todayHint && nextStep.mealType === type && !done.has(type) && (
+      {nextStep?.todayHint && nextStep.mealType === type && (!done.has(type) || keptFit) && (
         <p className="quick-next">
           <span aria-hidden="true">👉 </span>
           {nextStep.todayHint}
         </p>
       )}
       {allowance && <AllowanceLine allowance={allowance} label={label} />}
+      {fit && !editing && (
+        <FitButton
+          pick={fit}
+          label={label}
+          kept={keptFit}
+          onAdd={() => addMeal(fit.items, fit.presetName ?? itemsText(fit.items), true)}
+        />
+      )}
       {lastSet && (
         <button
           type="button"
@@ -243,6 +264,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
             aria-expanded={editing}
             onClick={() => {
               setEditing((e) => !e)
+              setKeptFit(null)
               setAdded(null)
             }}
           >
@@ -320,6 +342,30 @@ function AllowanceLine({ allowance, label }: { allowance: MealAllowance; label: 
       {label}の目安：あと <strong>{kcal.toLocaleString()} kcal</strong> まで
       <span className="muted small"> （{detail}）</span>
     </p>
+  )
+}
+
+/**
+ * 目安に収まる候補を先に1つ見せる（D-022）。「目安 +300」の印だけでは、では何なら収まるのかを自分で探す必要があった。
+ * 記録したあとは押せない行として残す（aria-disabled。disabled にすると読み上げのフォーカスが飛ぶ）
+ */
+function FitButton({ pick, label, kept, onAdd }: { pick: FitPick; label: string; kept: { recorded: boolean } | null; onAdd: () => void }) {
+  const text = pick.presetName ? `⭐ ${pick.presetName}` : itemsText(pick.items)
+  const name = pick.presetName ? `セット「${pick.presetName}」` : text
+  return (
+    <button
+      type="button"
+      className="quick-btn quick-fit"
+      aria-disabled={kept ? true : undefined}
+      onClick={kept ? undefined : onAdd}
+      aria-label={`目安に収まる${label}：${name}（${pick.kcal} kcal）${kept ? (kept.recorded ? 'は記録済み' : '') : 'を記録'}`}
+    >
+      <span className="grow">
+        <span className="quick-fit-label">{kept?.recorded ? '✓ 記録済み' : '🍽 目安内なら'}</span> {text}
+        {pick.count >= 2 && <span className="muted small"> {FREQUENT_DAYS}日で{pick.count}回</span>}
+      </span>
+      <span>{pick.kcal.toLocaleString()} kcal</span>
+    </button>
   )
 }
 
