@@ -38,6 +38,7 @@ gh api repos/YuiM/DietApp/dependabot/alerts --jq '[.[]|select(.state=="open")|{n
 gh pr list --author app/dependabot --json number,title,statusCheckRollup --jq '.[]|{number,title,ok:([.statusCheckRollup[]?.conclusion]|all(.=="SUCCESS" or .=="SKIPPED" or .=="NEUTRAL"))}'
 gh run list --workflow dast-production.yml --limit 1 --json conclusion,createdAt
 npm audit --omit=dev --audit-level=low 2>&1 | tail -5
+npm audit --audit-level=high 2>&1 | tail -5   # CI と同じ条件（開発用の依存も含む）。落ちたら push の前に直す（2026-12-23 plist）
 ```
 - DAST が失敗していれば、その run の ZAP の警告名だけ取る（`gh run view <id> --log-failed | grep -E 'WARN|FAIL' | head -20`）
 - Dependabot PR：CI 合格のものはマージ候補としてユーザーに提示（マージはしない）。メジャー更新が個別 PR に分かれる問題が続くなら `.github/dependabot.yml` の groups を見直す
