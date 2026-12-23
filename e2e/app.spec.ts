@@ -807,3 +807,93 @@ test('すべてのデータを削除すると、記録もお休みの日も端�
   expect(left.all).not.toContain('テスト弁当')
   expect(left.all).not.toContain('2026-12-21')
 })
+
+test.describe('目安内の候補の行が、下の候補の押し間違いを起こさない（D-022、確認役の指摘）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  /** いつもの夕食（焼き魚・ごはん 490 kcal × 2日）と、前回の夕食（topKcal の2品）を入れてホームを開く */
+  async function openHome(page: Page, topKcal = 3000) {
+    await page.evaluate((top) => {
+      const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+      const add = (day: number, name: string, kcal: number) => meals.push({ id: `${day}-${name}`, date: `2026-12-${day}`, type: 'dinner', name, kcal })
+      for (const day of [18, 20]) {
+        add(day, 'テスト焼き魚', 250)
+        add(day, 'テストごはん', 240)
+      }
+      add(22, 'テスト特盛ラーメン', top - 400)
+      add(22, 'テスト餃子', 400)
+      localStorage.setItem('diet.meals', JSON.stringify(meals))
+      localStorage.setItem('diet.exercises', JSON.stringify([{ id: 'x', date: '2026-12-22', name: 'テスト散歩', minutes: 60, kcal: 400 }]))
+    }, topKcal)
+    await page.reload()
+    await tab(page, 'ホーム').click()
+  }
+  async function start(page: Page, time: string) {
+    page.setDefaultTimeout(5000)
+    await page.clock.setFixedTime(new Date(time))
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+  }
+  const stored = (page: Page, date: string) =>
+    page.evaluate((d) => JSON.parse(localStorage.getItem('diet.meals')!).filter((m: { date: string }) => m.date === d).length, date)
+
+  test('開いたまま日付が変わったら「記録済み」も「取り消す」も残さず、前日の記録を消さない', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    await card.locator('.quick-fit').click()
+    await expect(card.locator('.quick-fit')).toContainText('✓ 記録済み')
+
+    // 翌日の夕方にアプリへ戻ってきた
+    await page.clock.setFixedTime(new Date('2026-12-24T19:00:00+09:00'))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(card.getByRole('button', { name: '取り消す' })).toHaveCount(0)
+    await expect(card.getByText('記録済み')).toHaveCount(0)
+    expect(await stored(page, '2026-12-23')).toBe(2)
+    await expect(card.getByRole('button', { name: /前回の夕食と同じ テスト焼き魚・テストごはん（490 kcal）を記録$/ })).toBeVisible()
+  })
+
+  test('21時以降の夕食で行の下の端を二度押ししても、下の「前回と同じ」は記録されない', async ({ page }) => {
+    await start(page, '2026-12-23T21:30:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    await expect(card.locator('.quick-late')).toBeVisible()
+    const fit = card.locator('.quick-fit')
+    const box = (await fit.boundingBox())!
+    await fit.dblclick({ position: { x: box.width / 2, y: box.height - 3 } })
+    await expect(fit).toContainText('✓ 記録済み')
+    expect(await stored(page, '2026-12-23')).toBe(2)
+    await expect(card.locator('.quick-late')).toBeVisible()
+  })
+
+  test('運動を記録して残りが増えても、行は消えずに押せるまま', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    const allowance = Number((await card.locator('.quick-allowance strong').innerText()).replace(/[^\d]/g, ''))
+    // 前回の夕食が目安を 100 kcal だけ超える → 運動 400 kcal で目安内に入る
+    await openHome(page, allowance + 100)
+    const fit = card.locator('.quick-fit')
+    await expect(fit).toContainText('目安内なら')
+    await card.getByRole('button', { name: /運動にテスト散歩/ }).click()
+    await expect(card.getByRole('button', { name: /前回の夕食と同じ/ })).not.toContainText('目安 +')
+    await expect(fit).toHaveAccessibleName('目安に収まる夕食：テスト焼き魚・テストごはん（490 kcal）を記録')
+    await fit.click()
+    await expect(fit).toContainText('✓ 記録済み')
+    expect(await stored(page, '2026-12-23')).toBe(2)
+  })
+
+  test('行が出ていて文字が200%でも、ホームは横にはみ出さない（D-026）', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    await expect(page.locator('.quick-fit')).toBeVisible()
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.2em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  })
+})

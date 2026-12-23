@@ -49,6 +49,9 @@ const itemsText = (items: QuickItem[]) =>
 
 const sumKcal = (items: { kcal: number }[]) => items.reduce((s, i) => s + i.kcal, 0)
 
+/** 「目安内なら」の行の状態 */
+type FitState = 'open' | 'other' | 'recorded'
+
 /** 直前に記録したもの。続けて押した分は足していき、「取り消す」でまとめて戻す */
 interface Added {
   mealIds: string[]
@@ -69,9 +72,10 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
   const [lateNote, setLateNote] = useState(initial.late)
   const [added, setAdded] = useState<Added | null>(null)
   const [editing, setEditing] = useState(false)
-  // 食事を記録したら、出していた「目安内なら」の行をそのまま残す（行が消えると下の候補が指の下に
-  // ずれてきて、二度押しで別のものを記録してしまうため）。取り消す・区分を変えると元に戻る
-  const [keptFit, setKeptFit] = useState<{ pick: FitPick; recorded: boolean } | null>(null)
+  // 何かを記録したら、出していた「目安内なら」の行をそのまま残す（行が消えると下の候補が指の下に
+  // ずれてきて、二度押しで別のものを記録してしまうため）。取り消す・区分を変えると元に戻る。
+  // open＝運動を記録しただけ（まだ押せる）、other＝ほかの食事を記録した、recorded＝この行から記録した
+  const [keptFit, setKeptFit] = useState<{ pick: FitPick; state: FitState } | null>(null)
 
   const done = loggedTypes(meals, date)
   const names = loggedNames(meals, type, date)
@@ -101,13 +105,14 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
     }))
 
   const addMeal = (items: QuickItem[], text: string, viaFit = false) => {
-    if (fit) setKeptFit((k) => k ?? { pick: fit, recorded: viaFit })
+    if (fit) setKeptFit((k) => (k && k.state !== 'open' ? k : { pick: fit, state: viaFit ? 'recorded' : 'other' }))
     const entries = items.map((i) => ({ id: newId(), date, type, name: i.name, kcal: i.kcal }))
     setMeals((prev) => [...prev, ...entries])
     remember({ mealIds: entries.map((e) => e.id) }, `${label}に「${text}」を記録しました（${sumKcal(items).toLocaleString()} kcal）`)
   }
 
   const addExercise = (x: QuickExercise) => {
+    if (fit) setKeptFit((k) => k ?? { pick: fit, state: 'open' })
     const entry = { id: newId(), date, name: x.name, minutes: x.minutes, kcal: x.kcal }
     setExercises((prev) => [...prev, entry])
     remember({ exerciseIds: [entry.id] }, `運動に「${x.name} ${x.minutes}分」を記録しました（${x.kcal.toLocaleString()} kcal）`)
@@ -148,7 +153,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
           </button>
         ))}
       </div>
-      {lateNote && !done.has(type) && <p className="hint quick-late">今日の{label}がまだなので、{label}を選んでいます。</p>}
+      {lateNote && (!done.has(type) || keptFit) && <p className="hint quick-late">今日の{label}がまだなので、{label}を選んでいます。</p>}
       {nextStep?.todayHint && nextStep.mealType === type && (!done.has(type) || keptFit) && (
         <p className="quick-next">
           <span aria-hidden="true">👉 </span>
@@ -160,7 +165,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
         <FitButton
           pick={fit}
           label={label}
-          kept={keptFit}
+          state={keptFit?.state ?? 'open'}
           onAdd={() => addMeal(fit.items, fit.presetName ?? itemsText(fit.items), true)}
         />
       )}
@@ -349,19 +354,20 @@ function AllowanceLine({ allowance, label }: { allowance: MealAllowance; label: 
  * 目安に収まる候補を先に1つ見せる（D-022）。「目安 +300」の印だけでは、では何なら収まるのかを自分で探す必要があった。
  * 記録したあとは押せない行として残す（aria-disabled。disabled にすると読み上げのフォーカスが飛ぶ）
  */
-function FitButton({ pick, label, kept, onAdd }: { pick: FitPick; label: string; kept: { recorded: boolean } | null; onAdd: () => void }) {
+function FitButton({ pick, label, state, onAdd }: { pick: FitPick; label: string; state: FitState; onAdd: () => void }) {
+  const locked = state !== 'open'
   const text = pick.presetName ? `⭐ ${pick.presetName}` : itemsText(pick.items)
   const name = pick.presetName ? `セット「${pick.presetName}」` : text
   return (
     <button
       type="button"
       className="quick-btn quick-fit"
-      aria-disabled={kept ? true : undefined}
-      onClick={kept ? undefined : onAdd}
-      aria-label={`目安に収まる${label}：${name}（${pick.kcal} kcal）${kept ? (kept.recorded ? 'は記録済み' : '') : 'を記録'}`}
+      aria-disabled={locked ? true : undefined}
+      onClick={locked ? undefined : onAdd}
+      aria-label={`目安に収まる${label}：${name}（${pick.kcal} kcal）${state === 'open' ? 'を記録' : state === 'recorded' ? 'は記録済み' : ''}`}
     >
       <span className="grow">
-        <span className="quick-fit-label">{kept?.recorded ? '✓ 記録済み' : '🍽 目安内なら'}</span> {text}
+        <span className="quick-fit-label">{state === 'recorded' ? '✓ 記録済み' : '🍽 目安内なら'}</span> {text}
         {pick.count >= 2 && <span className="muted small"> {FREQUENT_DAYS}日で{pick.count}回</span>}
       </span>
       <span>{pick.kcal.toLocaleString()} kcal</span>

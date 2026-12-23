@@ -252,7 +252,7 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-fit-label { font-weight: 700; }
 .quick-fit .muted { color: inherit; white-space: nowrap; } /* 薄い緑の上では --muted のコントラストが 4.5 に届かない */
 .quick-fit[aria-disabled="true"] { opacity: 0.7; cursor: default; }
-.quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); white-space: nowrap; }
+.quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); }
 /* 連続記録のお休みの日（D-021） */
 .streak-line.rest { border-left: 4px solid var(--muted); }
 .streak-repair .rest-button { margin-top: 8px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
