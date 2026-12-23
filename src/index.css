@@ -54,7 +54,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .muted { color: var(--muted); font-weight: normal; }
 .accent { color: var(--accent); }
-.hint { font-size: 0.8rem; color: var(--muted); margin: 4px 0 0; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 4px 0 0; overflow-wrap: anywhere; }
 
 .form { display: flex; flex-direction: column; gap: 12px; }
 .form h2 { margin-bottom: 0; }
@@ -88,7 +88,7 @@ button.danger { color: var(--danger); border-color: var(--danger); background: t
 button.full { width: 100%; margin-top: 8px; }
 .form button.full { margin-top: 0; }
 .icon-btn { border: none; background: none; color: var(--muted); padding: 4px 8px; }
-.row-buttons { display: flex; gap: 8px; margin-top: 12px; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .row-buttons button { flex: 1; }
 
 .segmented { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; gap: 3px; }
@@ -98,7 +98,7 @@ button.full { width: 100%; margin-top: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; }
 
-.big-number { display: flex; align-items: baseline; gap: 6px; justify-content: center; }
+.big-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; justify-content: center; }
 .big-number span { font-size: 2.6rem; font-weight: 700; color: var(--accent); }
 .big-number span.over { color: var(--danger); }
 .progress { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; margin: 10px 0 14px; }
@@ -117,7 +117,7 @@ button.full { width: 100%; margin-top: 8px; }
 .down { color: var(--down); font-size: 0.85rem; }
 
 .date-nav { display: flex; gap: 8px; align-items: center; }
-.date-nav input { text-align: center; background: var(--card); }
+.date-nav input { flex: 1; min-width: 0; padding-inline: 4px; text-align: center; background: var(--card); } /* min-width: 0 がないと、文字を大きくしたとき › が画面の外に出る */
 .date-nav button { font-size: 1.2rem; padding: 6px 14px; }
 
 .chart { width: 100%; height: auto; display: block; }
@@ -248,7 +248,11 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .quick-next { margin: 6px 0 8px; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
 .quick-allowance { margin: 0; font-size: 0.85rem; line-height: 1.45; }
 .quick-allowance.low { padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); }
-.quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); white-space: nowrap; }
+.quick-fit { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.quick-fit-label { font-weight: 700; }
+.quick-fit .muted { color: inherit; white-space: nowrap; } /* 薄い緑の上では --muted のコントラストが 4.5 に届かない */
+.quick-fit[aria-disabled="true"] { opacity: 0.7; cursor: default; }
+.quick-over { display: inline-block; margin-left: 4px; font-size: 0.75rem; color: var(--danger); }
 /* 連続記録のお休みの日（D-021） */
 .streak-line.rest { border-left: 4px solid var(--muted); }
 .streak-repair .rest-button { margin-top: 8px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }

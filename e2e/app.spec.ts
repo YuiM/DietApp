@@ -708,3 +708,192 @@ test('ホームのワンタップ記録に「この食事の目安」が出て�
   await card.getByRole('button', { name: '間食' }).click()
   await expect(line).toContainText('今日の残りの分')
 })
+
+test('いつもの夕食が目安を超える日は、目安内の候補を先に1つ出して1タップで記録し、取り消せる（D-022）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T19:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.getByPlaceholder('例: 65.4').fill('70')
+  await page.getByRole('button', { name: '記録する', exact: true }).click()
+  await page.evaluate(() => {
+    const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+    const add = (day: number, type: string, name: string, kcal: number) =>
+      meals.push({ id: `${day}-${type}-${name}`, date: `2026-12-${day}`, type, name, kcal })
+    for (const day of [18, 20]) {
+      add(day, 'dinner', 'テスト焼き魚', 250)
+      add(day, 'dinner', 'テストごはん', 240)
+    }
+    add(22, 'dinner', 'テスト特盛ラーメン', 2900)
+    add(22, 'dinner', 'テスト餃子', 400)
+    add(22, 'lunch', 'テスト弁当', 600)
+    localStorage.setItem('diet.meals', JSON.stringify(meals))
+  })
+  await page.reload()
+  await tab(page, 'ホーム').click()
+
+  const card = page.locator('.quick-log')
+  const fit = card.locator('.quick-fit')
+  await expect(fit).toContainText('目安内なら テスト焼き魚・テストごはん 30日で2回')
+  await expect(fit).toHaveAccessibleName('目安に収まる夕食：テスト焼き魚・テストごはん（490 kcal）を記録')
+  // 「前回と同じ」（目安を超える）より上に出る
+  const lastSet = card.getByRole('button', { name: /前回の夕食と同じ/ })
+  await expect(lastSet).toContainText('目安 +')
+  expect((await fit.boundingBox())!.y).toBeLessThan((await lastSet.boundingBox())!.y)
+  expect((await fit.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+  // 二度押ししても1回しか記録されず、行は残る（下の候補が指の下にずれてこない）
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals')!).filter((m: { date: string }) => m.date === '2026-12-23').length)
+  await fit.dblclick()
+  await expect(fit).toContainText('✓ 記録済み')
+  await expect(fit).toHaveAttribute('aria-disabled', 'true')
+  expect(await stored()).toBe(2)
+  await expect(card.getByRole('status')).toContainText('夕食に「テスト焼き魚・テストごはん」を記録しました（490 kcal）')
+
+  await card.getByRole('button', { name: '取り消す' }).click()
+  await expect(fit).toContainText('目安内なら')
+  expect(await stored()).toBe(0)
+
+  // いちばん上の候補が目安に収まる昼食では、余計な行を足さない
+  await card.getByRole('button', { name: '昼食' }).click()
+  await expect(card.getByRole('button', { name: /昼食にテスト弁当/ })).toBeVisible()
+  await expect(fit).toHaveCount(0)
+})
+
+test.describe('文字を大きくしている人（D-026）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  test('文字を200%にしても、どの画面も横にはみ出さない', async ({ page }) => {
+    // 止まったときに、どの操作かがログに残るようにする
+    page.setDefaultTimeout(5000)
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await page.evaluate(() => {
+      // 字幅の広いフォントの端末（Android・CI の Linux）でもはみ出さないよう、字間も広げて確かめる
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    for (const name of ['ホーム', '体重', '食事', '運動', '設定']) {
+      await tab(page, name).click()
+      // スマホのエミュレーションでは、はみ出すと innerWidth も一緒に広がって差が 0 のままになる。画面の幅 375 と比べる
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > 376)
+          .map((e) => `${e.tagName} ${(e.textContent ?? '').trim().slice(0, 12)}`),
+      )
+      expect(wide, `${name}ではみ出す部品`).toEqual([])
+    }
+  })
+})
+
+test('すべてのデータを削除すると、記録もお休みの日も端末に残らない（D-021）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T12:00:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() => {
+    localStorage.setItem('diet.meals', JSON.stringify([{ id: 'a', date: '2026-12-22', type: 'lunch', name: 'テスト弁当', kcal: 500 }]))
+    localStorage.setItem('diet.restDays', JSON.stringify(['2026-12-21']))
+    localStorage.setItem('diet.quickPrefs', JSON.stringify({ pinned: { lunch: [{ name: 'テスト弁当', kcal: 500 }] }, hidden: {} }))
+  })
+  await page.reload()
+  await tab(page, '設定').click()
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'すべてのデータを削除' }).click()
+  await expect(page.getByRole('heading', { name: 'ようこそ 👋' })).toBeVisible()
+  const left = await page.evaluate(() => ({ rest: localStorage.getItem('diet.restDays'), all: JSON.stringify({ ...localStorage }) }))
+  expect(JSON.parse(left.rest ?? '[]')).toEqual([])
+  expect(left.all).not.toContain('テスト弁当')
+  expect(left.all).not.toContain('2026-12-21')
+})
+
+test.describe('目安内の候補の行が、下の候補の押し間違いを起こさない（D-022、確認役の指摘）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  /** いつもの夕食（焼き魚・ごはん 490 kcal × 2日）と、前回の夕食（topKcal の2品）を入れてホームを開く */
+  async function openHome(page: Page, topKcal = 3000) {
+    await page.evaluate((top) => {
+      const meals: { id: string; date: string; type: string; name: string; kcal: number }[] = []
+      const add = (day: number, name: string, kcal: number) => meals.push({ id: `${day}-${name}`, date: `2026-12-${day}`, type: 'dinner', name, kcal })
+      for (const day of [18, 20]) {
+        add(day, 'テスト焼き魚', 250)
+        add(day, 'テストごはん', 240)
+      }
+      add(22, 'テスト特盛ラーメン', top - 400)
+      add(22, 'テスト餃子', 400)
+      localStorage.setItem('diet.meals', JSON.stringify(meals))
+      localStorage.setItem('diet.exercises', JSON.stringify([{ id: 'x', date: '2026-12-22', name: 'テスト散歩', minutes: 60, kcal: 400 }]))
+    }, topKcal)
+    await page.reload()
+    await tab(page, 'ホーム').click()
+  }
+  async function start(page: Page, time: string) {
+    page.setDefaultTimeout(5000)
+    await page.clock.setFixedTime(new Date(time))
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+  }
+  const stored = (page: Page, date: string) =>
+    page.evaluate((d) => JSON.parse(localStorage.getItem('diet.meals')!).filter((m: { date: string }) => m.date === d).length, date)
+
+  test('開いたまま日付が変わったら「記録済み」も「取り消す」も残さず、前日の記録を消さない', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    await card.locator('.quick-fit').click()
+    await expect(card.locator('.quick-fit')).toContainText('✓ 記録済み')
+
+    // 翌日の夕方にアプリへ戻ってきた
+    await page.clock.setFixedTime(new Date('2026-12-24T19:00:00+09:00'))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(card.getByRole('button', { name: '取り消す' })).toHaveCount(0)
+    await expect(card.getByText('記録済み')).toHaveCount(0)
+    expect(await stored(page, '2026-12-23')).toBe(2)
+    await expect(card.getByRole('button', { name: /前回の夕食と同じ テスト焼き魚・テストごはん（490 kcal）を記録$/ })).toBeVisible()
+  })
+
+  test('21時以降の夕食で行の下の端を二度押ししても、下の「前回と同じ」は記録されない', async ({ page }) => {
+    await start(page, '2026-12-23T21:30:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    await expect(card.locator('.quick-late')).toBeVisible()
+    const fit = card.locator('.quick-fit')
+    const box = (await fit.boundingBox())!
+    await fit.dblclick({ position: { x: box.width / 2, y: box.height - 3 } })
+    await expect(fit).toContainText('✓ 記録済み')
+    expect(await stored(page, '2026-12-23')).toBe(2)
+    await expect(card.locator('.quick-late')).toBeVisible()
+  })
+
+  test('運動を記録して残りが増えても、行は消えずに押せるまま', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    const card = page.locator('.quick-log')
+    const allowance = Number((await card.locator('.quick-allowance strong').innerText()).replace(/[^\d]/g, ''))
+    // 前回の夕食が目安を 100 kcal だけ超える → 運動 400 kcal で目安内に入る
+    await openHome(page, allowance + 100)
+    const fit = card.locator('.quick-fit')
+    await expect(fit).toContainText('目安内なら')
+    await card.getByRole('button', { name: /運動にテスト散歩/ }).click()
+    await expect(card.getByRole('button', { name: /前回の夕食と同じ/ })).not.toContainText('目安 +')
+    await expect(fit).toHaveAccessibleName('目安に収まる夕食：テスト焼き魚・テストごはん（490 kcal）を記録')
+    await fit.click()
+    await expect(fit).toContainText('✓ 記録済み')
+    expect(await stored(page, '2026-12-23')).toBe(2)
+  })
+
+  test('行が出ていて文字が200%でも、ホームは横にはみ出さない（D-026）', async ({ page }) => {
+    await start(page, '2026-12-23T19:00:00+09:00')
+    await openHome(page)
+    await expect(page.locator('.quick-fit')).toBeVisible()
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.2em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  })
+})

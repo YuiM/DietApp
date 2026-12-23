@@ -10,7 +10,8 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:5173/'
 const SHOT_DIR = process.env.SHOT_DIR ?? tmpdir()
 const out = []
 let failed = 0
-const browser = await chromium.launch()
+// playwright.config.ts と同じく、手元ではインストール済みの Chrome を使う（Playwright の更新のたびにブラウザが見つからず止まっていた。2026-12-23）
+const browser = await chromium.launch({ channel: process.env.CI ? undefined : 'chrome' })
 
 async function ctx(opts = {}) {
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', ...opts })
@@ -98,6 +99,18 @@ await run('P2 中級者', async (t) => {
   const allowanceLine = card.locator('.quick-allowance')
   if (!(await allowanceLine.count())) throw new Error('ホームに「この食事の目安」の行が出ない')
   const allowance = (await allowanceLine.first().innerText()).trim().slice(0, 30)
+  // いつもの夕食が目安を超える日は、目安内の候補が先に出る（D-022。通しを流す時刻によらず夕食を選んで見る）
+  await page.evaluate(() => {
+    const meals = JSON.parse(localStorage.getItem('diet.meals'))
+    const latest = meals.reduce((d, m) => (m.date > d ? m.date : d), '')
+    // 前回（昨日）は2品で目安超え＝いちばん上の「前回と同じ」が超える。その前の5日は焼き魚定食
+    const next = meals.map((m) => (m.date === latest ? { ...m, name: '特盛ラーメン', kcal: 3000 } : { ...m, name: '焼き魚定食', kcal: 600 }))
+    localStorage.setItem('diet.meals', JSON.stringify([...next, { id: 'm-side', date: latest, type: 'dinner', name: '餃子', kcal: 400 }]))
+  })
+  await page.reload()
+  await card.getByRole('button', { name: '夕食' }).click()
+  const fit = (await card.locator('.quick-fit').innerText({ timeout: 3000 })).replace(/\s+/g, ' ')
+  if (!/目安内なら 焼き魚定食/.test(fit)) throw new Error('目安内の候補が焼き魚定食にならない: ' + fit)
   await tap(card.getByRole('button', { name: /運動に.*ウォーキング/ }).first())
   const exTaps = t.taps()
   await page.getByText(/7日連続で記録中/).first().waitFor({ timeout: 3000 })
@@ -105,7 +118,7 @@ await run('P2 中級者', async (t) => {
   const streak = await review.locator('.streak-num').innerText()
   const weight = await page.locator('section', { has: page.getByRole('heading', { name: '体重' }) }).innerText()
   if (streak !== '7') throw new Error('連続記録が7にならない: ' + streak)
-  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {
@@ -145,7 +158,14 @@ await run('P5 文字大きめ', async (t) => {
   await page.addStyleTag({ content: 'html{font-size:200% !important}' })
   await page.getByPlaceholder('例: 65.4').fill('62')
   await tap(page.getByRole('button', { name: '記録する', exact: true }))
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  // 体重の画面だけを測っていて、ホームのはみ出し（D-026）を見落としていた。5つの画面すべてで測る（2026-12-23）
+  const overflow = {}
+  for (const name of ['ホーム', '食事', '運動', '設定', '体重']) {
+    await tap(tab(page, name))
+    overflow[name] = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  }
+  const wide = Object.entries(overflow).filter(([, px]) => px > 0)
+  if (wide.length) throw new Error('文字200%で横にはみ出す: ' + wide.map(([n, px]) => `${n} ${px}px`).join('・'))
   const row = page.locator('.list li', { hasText: '62' })
   page.once('dialog', (d) => d.dismiss())
   await tap(row.getByRole('button', { name: '削除' }))
@@ -157,7 +177,7 @@ await run('P5 文字大きめ', async (t) => {
   // 小さいタップ領域を数える（44px 未満）
   await tap(tab(page, 'ホーム'))
   const small = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 44 }).map((b) => b.textContent.trim().slice(0, 10)))
-  return `文字200%で横はみ出し ${overflow}px、削除の確認 ○、バックアップ ${f ? f.suggestedFilename() : '×（ダウンロードなし）'}、ホームの 44px 未満のボタン ${small.length}個 ${small.slice(0, 5).join('/')}`
+  return `文字200%で横はみ出し 0px（5画面）、削除の確認 ○、バックアップ ${f ? f.suggestedFilename() : '×（ダウンロードなし）'}、ホームの 44px 未満のボタン ${small.length}個 ${small.slice(0, 5).join('/')}`
 })
 
 await browser.close()

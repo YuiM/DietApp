@@ -1,4 +1,4 @@
-import type { ExerciseEntry, MealEntry, MealType, QuickPrefs } from './types'
+import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from './types'
 import { addDays } from './storage'
 
 /** ホームからワンタップで記録するための候補（食事タブを開かずに済ませる） */
@@ -258,4 +258,73 @@ export function overAllowance(kcal: number, allowance: MealAllowance | null): nu
   if (!allowance || allowance.kcal < ALLOWANCE_LOW) return 0
   const over = kcal - allowance.kcal
   return over >= OVER_MARGIN ? over : 0
+}
+
+/** 目安に収まる候補（D-022） */
+export interface FitPick {
+  /** セットのときはその名前 */
+  presetName?: string
+  items: QuickItem[]
+  kcal: number
+  /** 直近 FREQUENT_DAYS 日に、この区分で食べた日数 */
+  count: number
+}
+
+/** 目安に対してこれより軽いもの（コーヒーだけ など）は、食事の代わりとしてはすすめない */
+export const FIT_MIN_SHARE = 0.2
+
+/**
+ * この食事の目安に収まるものを、自分の記録から1つ選ぶ（D-022）。候補は
+ * - 直近 FREQUENT_DAYS 日（今日を除く）にこの区分で実際に食べた組み合わせ（1日分をまとめて1つ。kcal は最後に食べた日の値）
+ * - 登録したセット（ほかの区分でだけ食べているものは除く：朝のセットを夕食にすすめない）
+ * 一品ずつではなく組み合わせで見るのは、味噌汁だけ・ごはんだけをすすめないため。
+ * 食べた日数が多い順、同じなら目安に近い（しっかり食べられる）順、それも同じなら新しい順
+ */
+export function fitSuggestion(
+  meals: MealEntry[],
+  presets: MealPreset[],
+  type: MealType,
+  date: string,
+  allowance: MealAllowance | null,
+  prefs: QuickPrefs = emptyPrefs(),
+): FitPick | null {
+  if (!allowance || allowance.kcal < ALLOWANCE_LOW) return null
+  const since = addDays(date, -FREQUENT_DAYS)
+  const here = new Map<string, QuickItem[]>()
+  const other = new Map<string, QuickItem[]>()
+  for (const m of meals) {
+    if (m.date < since || m.date >= date) continue
+    const map = m.type === type ? here : other
+    const key = m.type === type ? m.date : `${m.date} ${m.type}`
+    map.set(key, [...(map.get(key) ?? []), { name: m.name, kcal: m.kcal }])
+  }
+  const sum = (items: QuickItem[]) => items.reduce((s, i) => s + i.kcal, 0)
+  const keyOf = (items: { name: string }[]) => JSON.stringify(items.map((i) => i.name).sort())
+  const daysWith = (map: Map<string, QuickItem[]>, items: { name: string }[]) =>
+    [...map.values()].filter((day) => items.every((i) => day.some((d) => d.name === i.name))).length
+
+  const picks: (FitPick & { last: string })[] = []
+  const presetKeys = new Set<string>()
+  for (const p of presets) {
+    if (p.items.length === 0) continue
+    presetKeys.add(keyOf(p.items))
+    const count = daysWith(here, p.items)
+    if (count === 0 && daysWith(other, p.items) > 0) continue
+    picks.push({ presetName: p.name, items: p.items, kcal: sum(p.items), count, last: '' })
+  }
+  const hidden = new Set(prefs.hidden?.[type] ?? [])
+  const combos = new Map<string, FitPick & { last: string }>()
+  for (const [day, items] of [...here].sort(([a], [b]) => a.localeCompare(b))) {
+    const key = keyOf(items)
+    if (presetKeys.has(key) || items.some((i) => hidden.has(i.name))) continue
+    combos.set(key, { items, kcal: sum(items), count: (combos.get(key)?.count ?? 0) + 1, last: day })
+  }
+  picks.push(...combos.values())
+
+  const best = picks
+    .filter((p) => p.kcal <= allowance.kcal && p.kcal >= allowance.kcal * FIT_MIN_SHARE)
+    .sort((a, b) => b.count - a.count || b.kcal - a.kcal || b.last.localeCompare(a.last))[0]
+  if (!best) return null
+  const { last: _last, ...pick } = best
+  return pick
 }

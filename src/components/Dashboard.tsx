@@ -48,7 +48,8 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
     remove: (day: string) => setRestDays((prev) => prev.filter((r) => r !== day)),
   }
   const quickLog = (next: Review['next'] = null, budget: { remaining: number; target: number } | null = null) => (
-    <QuickLog date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} budget={budget} />
+    // key：開いたまま日付が変わったら作り直す（前日の「記録済み」や「取り消す」を翌日に残さない）
+    <QuickLog key={d} date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} budget={budget} />
   )
 
   if (currentWeight === null) {

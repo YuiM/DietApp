@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ALLOWANCE_MIN_DAYS, mealAllowance, overAllowance, emptyPrefs, hideItem, loggedNames, PIN_LIMIT, togglePin, unhideAll, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
-import type { ExerciseEntry, MealEntry, MealType } from '../types'
+import { ALLOWANCE_MIN_DAYS, mealAllowance, overAllowance, fitSuggestion, type MealAllowance, emptyPrefs, hideItem, loggedNames, PIN_LIMIT, togglePin, unhideAll, loggedTypes, mealTypeAt, quickExercises, quickSuggestions, rankPresets, suggestedMealType } from '../quickLog'
+import type { ExerciseEntry, MealEntry, MealPreset, MealType } from '../types'
 
 let n = 0
 const m = (date: string, type: MealType, name: string, kcal: number): MealEntry => ({ id: String(n++), date, type, name, kcal })
@@ -248,5 +248,65 @@ describe('mealAllowance（この食事の目安、D-018）', () => {
     expect(overAllowance(640, a)).toBe(0) // 50 kcal 未満の超えは見積もりの誤差として印を付けない
     expect(overAllowance(750, mealAllowance(history, 'dinner', today, 250, 1800))).toBe(0)
     expect(overAllowance(750, null)).toBe(0)
+  })
+})
+
+describe('fitSuggestion（目安に収まる候補、D-022）', () => {
+  const today = '2026-12-23'
+  const allow = (kcal: number): MealAllowance => ({ kcal, remaining: kcal, reserve: [], personal: true })
+  const pick = (meals: MealEntry[], kcal = 600, presets: MealPreset[] = [], prefs = emptyPrefs()) =>
+    fitSuggestion(meals, presets, 'dinner', today, allow(kcal), prefs)
+  const fish = (date: string) => [m(date, 'dinner', '焼き魚', 250), m(date, 'dinner', 'ごはん', 240)]
+  const history = [
+    m('2026-12-22', 'dinner', 'カツ丼', 900),
+    ...fish('2026-12-18'),
+    ...fish('2026-12-20'),
+    m('2026-12-19', 'dinner', 'うどん', 580),
+  ]
+
+  it('一品ずつではなく、実際に食べた1食の組み合わせで選ぶ。食べた日数が多いものが先', () => {
+    expect(pick(history)).toEqual({
+      items: [{ name: '焼き魚', kcal: 250 }, { name: 'ごはん', kcal: 240 }],
+      kcal: 490,
+      count: 2,
+    })
+  })
+
+  it('品の順番が違っても同じ組み合わせと数え、kcal は最後に食べた日の値', () => {
+    const meals = [m('2026-12-20', 'dinner', 'ごはん', 200), m('2026-12-20', 'dinner', '焼き魚', 260), ...fish('2026-12-18')]
+    expect(pick(meals)).toMatchObject({ kcal: 460, count: 2 })
+  })
+
+  it('日数が同じなら目安に近いもの。ちょうどは収まる、1 kcal でも超えたら出さない', () => {
+    const meals = [m('2026-12-20', 'dinner', 'サラダ', 200), m('2026-12-19', 'dinner', 'うどん', 580)]
+    expect(pick(meals, 580)?.items[0].name).toBe('うどん')
+    expect(pick(meals, 579)?.items[0].name).toBe('サラダ')
+  })
+
+  it('目安がない・ほとんど残っていない・収まるものがない・軽すぎるものだけなら出さない', () => {
+    expect(fitSuggestion(history, [], 'dinner', today, null)).toBeNull()
+    expect(pick([m('2026-12-20', 'dinner', '豆腐', 80)], 99)).toBeNull()
+    expect(pick([m('2026-12-22', 'dinner', 'カツ丼', 900)])).toBeNull()
+    expect(pick([m('2026-12-22', 'dinner', 'コーヒー', 5)])).toBeNull()
+  })
+
+  it('ほかの区分・今日の記録・30日より前は数えない', () => {
+    expect(
+      pick([m('2026-12-22', 'lunch', 'そば', 400), m(today, 'dinner', '鍋', 400), m('2026-11-22', 'dinner', '丼', 400)]),
+    ).toBeNull()
+    expect(pick([m('2026-11-23', 'dinner', '丼', 400)])).not.toBeNull()
+  })
+
+  it('候補から外したものを含む組み合わせは出さない', () => {
+    expect(pick(history, 600, [], hideItem(emptyPrefs(), 'dinner', 'ごはん'))?.items[0].name).toBe('うどん')
+  })
+
+  it('セットも候補に入る（同じ中身の記録はセットにまとめる）。朝にだけ食べているセットは夕食に出さない', () => {
+    const set: MealPreset = { id: 'p', name: '魚定食', items: [{ name: '焼き魚', kcal: 250 }, { name: 'ごはん', kcal: 240 }] }
+    expect(pick(history, 600, [set])).toMatchObject({ presetName: '魚定食', count: 2 })
+    const morning: MealPreset = { id: 'q', name: '朝セット', items: [{ name: 'パン', kcal: 400 }] }
+    expect(pick([m('2026-12-20', 'breakfast', 'パン', 400)], 600, [morning])).toBeNull()
+    expect(pick([], 600, [morning])).toMatchObject({ presetName: '朝セット', count: 0 })
+    expect(pick([], 600, [{ id: 'r', name: '空', items: [] }])).toBeNull()
   })
 })
