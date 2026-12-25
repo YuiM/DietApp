@@ -966,6 +966,35 @@ test.describe('ことばでまとめて記録（D-023）', () => {
     await expect(card.getByLabel('謎料理のカロリー')).toHaveValue('300')
   })
 
+  test('量を確かに換算できないときは注意を出し、選び直すと候補ごとに変わる', async ({ page }) => {
+    await start(page)
+    const card = page.locator('.quick-log')
+    const field = card.getByLabel('ことばでまとめて記録')
+    await field.fill('ポテチ5枚')
+    await expect(card.getByLabel('ポテチ 5枚のカロリー')).toHaveValue('330')
+    await expect(card.locator('.spoken-list')).toContainText('量は目安です')
+    await field.fill('おにぎり2個みそ汁1杯')
+    await expect(card.locator('.spoken-list li')).toHaveCount(2)
+    await expect(card.locator('.spoken-list')).not.toContainText('量は目安です')
+    // 1個 90 kcal の加糖は確か、100g の無糖は「1個」では分からない
+    await field.fill('ヨーグルト1個')
+    await expect(card.locator('.spoken-list')).toContainText('量は目安です')
+    await card.getByLabel('ヨーグルト 1個の種類').selectOption('ヨーグルト（加糖）')
+    await expect(card.locator('.spoken-list')).not.toContainText('量は目安です')
+  })
+
+  test('開いたまま日付が変わったら「✓ 記録しました」を残さない', async ({ page }) => {
+    await start(page)
+    const card = page.locator('.quick-log')
+    await card.getByLabel('ことばでまとめて記録').fill('バナナ')
+    await card.locator('.spoken-add').click()
+    await expect(card.getByText('✓ 記録しました')).toBeVisible()
+    await page.clock.setFixedTime(new Date('2026-12-26T12:00:00+09:00'))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(card.getByText('✓ 記録しました')).toHaveCount(0)
+    expect(await stored(page)).toEqual([['lunch', 'バナナ', 90]])
+  })
+
   test('読み取った行が出ていて文字が200%でも、横にはみ出さない', async ({ page }) => {
     await start(page)
     await page.getByLabel('ことばでまとめて記録').fill('おにぎり2個とカレーうどんと謎料理と刺身3切れ')

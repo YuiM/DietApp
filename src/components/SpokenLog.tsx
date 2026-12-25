@@ -147,8 +147,8 @@ export default function SpokenLog({ meals, label, recorded, onEdit, onAdd, rende
                   </select>
                 )}
                 {i.match === 'near' && <p className="hint">ぴったりのものがないので、近い「{c.name}」で計算しています。</p>}
-                {i.match === 'unknown' && <p className="hint">見つかりませんでした。カロリーを入れるか、✕ で除いてください。</p>}
-                {i.unsureAmount && <p className="hint">量は目安です。違うときはカロリーを直してください。</p>}
+                {i.match === 'unknown' && <p className="hint">見つかりませんでした。2品以上なら「、」で区切ってください。1品ならカロリーを入れるか、✕ で除いてください。</p>}
+                {c?.unsure && <p className="hint">⚠️ 量は目安です。カロリーを確かめて、違うときは直してください。</p>}
               </li>
             )
           })}

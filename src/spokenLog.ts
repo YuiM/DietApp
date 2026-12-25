@@ -13,8 +13,8 @@ export interface SpokenChoice {
   /** もとにした食品（または前に記録した料理）の名前 */
   name: string
   kcal: number
-  /** 選択肢に出す量の目安 */
-  unit?: string
+  /** 言った量を確かに換算できていない（注意を出して、利用者に確かめてもらう） */
+  unsure?: boolean
 }
 
 export interface SpokenItem {
@@ -26,7 +26,7 @@ export interface SpokenItem {
   choices: SpokenChoice[]
   /** exact＝言葉が食品と一致、near＝近いもので代用、unknown＝見つからない */
   match: 'exact' | 'near' | 'unknown'
-  /** 言った量をカロリーに換算できず、1人前で計算した */
+  /** 最初に選ばれる候補の量が確かではない（choices[0].unsure と同じ） */
   unsureAmount: boolean
 }
 
@@ -39,7 +39,7 @@ const WAGO: Record<string, number> = {
   ひとつ: 1, ふたつ: 2, みっつ: 3, よっつ: 4, いつつ: 5, むっつ: 6, ななつ: 7, やっつ: 8, ここのつ: 9,
 }
 const NUM = `(?:\\d+(?:\\.\\d+)?|[${KANJI}]?十[${KANJI}]?|[${KANJI}])`
-const COUNTER = '(?:個|コ|ケ|こ|つ|本|枚|杯|膳|皿|切れ|貫|粒|人前|人分|食|パック|袋|缶|束|玉|ピース|合|品|グラム|ミリリットル|ミリ|ml|cc|g)'
+const COUNTER = '(?:個|コ|ケ|こ|つ|本|枚|杯|膳|皿|切れ|貫|粒|人前|人分|食|パック|袋|缶|束|玉|ピース|合|丁|房|品|グラム|ミリリットル|ミリ|ml|cc|g)'
 
 function toNumber(s: string): number {
   if (/^\d/.test(s)) return Number(s)
@@ -87,8 +87,6 @@ const portion = (text: string): Amount =>
   text === '半分' ? { text, n: 0.5, counter: 'half' } : { text: '大盛り', n: 1.5, counter: 'big' }
 
 const WEIGHT: Record<string, string> = { グラム: 'g', ミリリットル: 'ml', ミリ: 'ml', cc: 'ml' }
-const PIECE = ['個', '本', '枚', 'つ']
-
 function amountOf(base: string, num: string, rawCounter: string, half: boolean, whole: string): { base: string; amount: Amount | null } {
   const c = rawCounter.toLowerCase()
   const counter = WEIGHT[c] ?? (/^[コケこ]$/i.test(rawCounter) ? '個' : c)
@@ -98,31 +96,66 @@ function amountOf(base: string, num: string, rawCounter: string, half: boolean, 
   return { base, amount: { text: `${num}${rawCounter}${half ? '半' : ''}`, n, counter } }
 }
 
+/** 食品の単位（「コップ1杯 200ml」「板チョコ1/2枚」）から、数え方ごとの数を取り出す */
+function unitCounts(unit: string): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const m of unit.matchAll(/(\d+)(?:\/(\d+))?(個|本|枚|杯|皿|切れ|貫|粒|人前|食|パック|袋|束|ピース|合|丁|房|品|ml|g)/g)) {
+    out.set(m[3], Number(m[1]) / Number(m[2] ?? 1))
+  }
+  if (/缶/.test(unit)) out.set('缶', 1)
+  return out
+}
+
+/** 1人分ずつ器に盛るもの。どれで数えても1つが1人前 */
+const BOWL = ['杯', '皿', '人前', '食']
+
 /**
- * 言った量が、食品の1人前（unit）の何倍か。換算できないとき（「刺身3切れ」と「1人前」など）は null。
- * 「唐揚げ3個」は1人前5個なので 0.6 倍（3倍にしない）
+ * 言った量が、食品の1人前（unit）の何倍か。
+ * - 単位に同じ数え方があれば割り算する（「唐揚げ3個」は1人前5個なので 0.6 倍）
+ * - 言い換えとして確かなもの（「ラーメン2つ」＝2杯）だけ、そのまま人前の数にする
+ * - それ以外は sure: false。大きくずれた数字を黙って出さないため、scale は控えめに（たいてい1人前）する
  */
-export function servings(amount: Amount, unit: string): number | null {
-  const { n, counter } = amount
-  if (counter === 'big') return n
-  const frac = /^1\/(\d+)/.exec(unit)
-  if (counter === 'half') return frac ? 1 : n // りんご（1/2個が1人前）の半分は1人前
-  if (counter === null) return frac || /^[^\d]*1(?!\d)/.test(unit) ? n / (frac ? 1 / Number(frac[1]) : 1) : servings({ ...amount, counter: '個' }, unit)
-  if (counter === 'g' || counter === 'ml') {
-    const w = new RegExp(`(\\d+)\\s*${counter}`, 'i').exec(unit)
-    return w ? n / Number(w[1]) : null
+export function servings({ n, counter }: Pick<Amount, 'n' | 'counter'>, unit: string): { scale: number; sure: boolean } {
+  const has = unitCounts(unit)
+  // 4人前を超えるのは、数え方の食い違い（板チョコと小さいチョコの「5枚」など）のことが多いので、確かめてもらう
+  const sure = (scale: number) => ({ scale, sure: scale <= 4 })
+  const guess = (scale: number) => ({ scale, sure: false })
+  const isBowl = BOWL.some((c) => has.has(c))
+
+  if (counter === 'big') return guess(n)
+  if (counter === 'half') {
+    // 1/2個が1人前のりんごの「半分」は、1人前
+    const part = [...has.values()].find((v) => v < 1)
+    return part ? sure(n / part) : sure(n)
   }
-  if (['人前', '人分', '皿', '食', '杯', '膳', 'パック', '袋', '缶'].includes(counter)) return n
-  if (counter === '束' || counter === '切れ' || counter === '貫' || counter === '粒' || counter === 'ピース' || counter === '合' || counter === '品' || counter === '玉') {
-    const same = new RegExp(`(\\d+)${counter}`).exec(unit)
-    return same ? n / Number(same[1]) : counter === '玉' ? n : null
+  const c = counter === '膳' ? '杯' : counter === '人分' ? '人前' : counter
+  if (c !== null && has.has(c)) return sure(n / has.get(c)!)
+
+  switch (c) {
+    case null: // 「おにぎり2」
+    case 'つ':
+      if (has.has('個')) return sure(n / has.get('個')!)
+      if (has.has('杯') && n <= 4) return sure(n) // ラーメン2つ
+      if (isBowl && n <= 4) return guess(n) // 「カレー2つ」は2皿だが、「天ぷら2つ」は2切れかもしれない
+      if ((has.get('本') ?? has.get('枚')) === 1 && n <= 4) return guess(n)
+      return guess(1)
+    case '人前':
+    case '食':
+      // 1本・1個ずつの食品（焼き鳥など）は、何本で1人前か分からない
+      return isBowl || [...has.values()].some((v) => v >= 2 && v < 20) ? sure(n) : guess(n)
+    case '杯':
+    case '皿':
+      if (isBowl) return sure(n)
+      if (c === '皿' && has.has('貫')) return guess((n * 2) / has.get('貫')!) // 回転寿司は1皿2貫が多い
+      return n <= 4 ? guess(n) : guess(1)
+    case '本':
+    case '缶':
+      return (has.has('ml') || has.has('缶')) && n <= 6 ? guess(n) : guess(1) // 缶・ペットボトルの大きさは分からない
+    case '玉':
+      return n <= 4 ? guess(n) : guess(1)
+    default:
+      return guess(1)
   }
-  // 個・本・枚・つ：互いに言い換えられることが多い
-  if (frac) return n * Number(frac[1])
-  const piece = new RegExp(`(\\d+)(?:${PIECE.join('|')}|切れ|貫|粒|ピース|品)`).exec(unit)
-  if (piece) return n / Number(piece[1])
-  // 1杯・1皿・1人前のもの。「カレー2つ」は2人前だが、「刺身2枚」は2人前ではない
-  return counter === 'つ' || !/人前/.test(unit) ? n : null
 }
 
 // ---- 食品との照合 ----
@@ -139,8 +172,20 @@ const baseName = (f: Food) => normalize(f.name.replace(/（.*?）/g, ''))
 
 /** 語が丸ごと一致する食品。名前そのもの → 名前に含む → よみだけ の順 */
 function exactFoods(key: string): Food[] {
-  const rank = (f: Food) => (baseName(f) === key || normalize(f.name) === key ? 0 : normalize(f.name).includes(key) ? 1 : 2)
+  // よみだけが一致するときは、その食品の主なよみ（先に書いたもの）を先に。「てんぷら」は天ぷらうどんより天ぷら
+  const rank = (f: Food) =>
+    baseName(f) === key || normalize(f.name) === key ? 0 : normalize(f.name).includes(key) ? 1 : 2 + f.terms.indexOf(key)
   return foods.filter((f) => f.terms.includes(key)).sort((a, b) => rank(a) - rank(b))
+}
+
+const foodTerms = [...new Set(foods.flatMap((f) => f.terms))].filter((t) => t.length >= 2)
+const RE_COUNT = new RegExp(`${NUM}${COUNTER}|(?:${Object.keys(WAGO).join('|')})|半分|大盛`, 'i')
+
+/** 後ろの語だけで決めると、前の料理が消えてしまうか（別の食品・量・つなぎの言葉が残っている） */
+function losesFront(rest: string): boolean {
+  if (RE_COUNT.test(rest) || foods.some((f) => f.terms.includes(rest))) return true
+  if (rest.endsWith('の')) return false // 「チーズの」サンドイッチ は、サンドイッチの説明
+  return /[にやもをがはで]$/.test(rest) || foodTerms.some((t) => rest.includes(t))
 }
 
 function findFoods(key: string): Hit | null {
@@ -152,10 +197,12 @@ function findFoods(key: string): Hit | null {
   for (let i = 1; i <= key.length - 2; i++) {
     const hit = exactFoods(key.slice(i))
     if (hit.length === 0) continue
-    const rest = key.slice(0, i).replace(/の$/, '')
-    // 「ツナマヨおにぎり」：前の部分も名前やよみにあれば、その種類
-    const kinds = hit.filter((f) => f.terms.includes(rest) || normalize(f.name).includes(rest))
-    return kinds.length ? { match: 'exact', foods: kinds } : { match: 'near', foods: hit }
+    const front = key.slice(0, i)
+    const rest = front.replace(/の$/, '')
+    // 「ツナマヨおにぎり」：前の部分も名前やよみにあれば、その種類（「うどん天ぷらうどん」のような並べ書きは除く）
+    const kinds = key.slice(i).includes(rest) ? [] : hit.filter((f) => baseName(f) !== rest && (f.terms.includes(rest) || normalize(f.name).includes(rest)))
+    if (kinds.length) return { match: 'exact', foods: kinds }
+    return losesFront(front) ? null : { match: 'near', foods: hit }
   }
   // 途中まで：食品の名前・よみに含まれる
   if (key.length >= 2) {
@@ -168,8 +215,8 @@ function findFoods(key: string): Hit | null {
 // ---- 文を料理ごとに分ける ----
 
 const MEAL = '(?:朝|昼|夕|晩|夜)(?:ご飯|御飯|ごはん|食)'
-const RE_LEAD = new RegExp(`^(?:えっ?と|えー+と?|あとは?|それと|と(?=[^ぁ-ん])|今日[はの]?|きょうは|${MEAL}(?:には|に|は|の(?=.))|お?昼(?:には|に|は)|夜(?:には|に|は)|\\s)+`)
-const RE_MEAL_ONLY = new RegExp(`^(?:${MEAL}|[とや])$`)
+const RE_LEAD = new RegExp(`^(?:えっ?と|えー+と?|あとは?|それと|と(?=[^ぁ-ん])|今日[はの]?|きょうは|${MEAL}(?:には|に|は|の(?=.))|お?昼(?:には|に|は)|(?:朝|夕方|晩|夜)(?:には|に|は)|\\s)+`)
+const RE_MEAL_ONLY = new RegExp(`^(?:${MEAL}|[とやか])$`)
 
 /** 前後の言い回し（「今日は」「〜を食べました」）を落とす。食事の名前だけ（「朝ごはん」）は料理ではないので空にする */
 function trimFiller(s: string): string {
@@ -177,7 +224,6 @@ function trimFiller(s: string): string {
     .replace(RE_LEAD, '')
     .replace(/(?:食べました|食べた|たべました|たべた|飲みました|飲んだ|のみました|のんだ|いただきました|でした|だった|です)$/, '')
     .replace(/を$/, '')
-    .replace(/([^も])も$/, '$1') // 「バナナも」。「もも」は残す
     .trim()
   return RE_MEAL_ONLY.test(t) ? '' : t
 }
@@ -188,6 +234,8 @@ interface Parsed {
   choices: SpokenChoice[]
   match: SpokenItem['match']
   unsureAmount: boolean
+  /** カロリーを言葉で言った */
+  saidKcal?: boolean
 }
 
 interface Past {
@@ -218,13 +266,20 @@ const RE_KCAL = /(\d+(?:\.\d+)?)\s*(?:kcal|キロカロリー|カロリー)$/i
 function resolve(raw: string, history: History): Parsed | null {
   let text = trimFiller(raw.trim())
   if (!text) return null
+  // 「バナナも」の「も」。「さつまいも」「とりきも」を削らないよう、残りが食品・記録・量と分かるときだけ
+  if (/.も$/.test(text)) {
+    const cut = text.slice(0, -1)
+    const { base, amount } = splitAmount(cut)
+    const known = (t: string) => exactFoods(normalize(t)).length > 0 || history.has(normalize(t))
+    if (!known(text) && (amount || known(base))) text = cut
+  }
   // 「弁当650キロカロリー」：言ったカロリーをそのまま使う
   const said = RE_KCAL.exec(text)
   const saidKcal = said ? Math.round(Number(said[1])) : null
   if (said) text = text.slice(0, said.index).replace(/[\sはがで]+$/, '')
   if (!text) return null
   if (saidKcal !== null && saidKcal <= 10000) {
-    return { name: text, choices: [{ name: text, kcal: saidKcal }], match: 'exact', unsureAmount: false }
+    return { name: text, choices: [{ name: text, kcal: saidKcal }], match: 'exact', unsureAmount: false, saidKcal: true }
   }
 
   // 前に同じ言葉で記録したものがあれば、そのカロリー（直した値も次から効く）
@@ -234,7 +289,7 @@ function resolve(raw: string, history: History): Parsed | null {
   // 「大盛りごはん」のように、量まで含めて食品の表にあるもの
   const whole = spaced.amount ? exactFoods(normalize(text)) : []
   if (same) {
-    return withFoods(recordName, same, whole.length ? whole : (findFoods(normalize(spaced.base))?.foods ?? []), whole.length ? null : spaced.amount, history, 'exact')
+    return withFoods(recordName, same, whole.length ? whole : (findFoods(normalize(spaced.base))?.foods ?? []), whole.length ? null : spaced.amount, history, 'exact', true)
   }
   if (whole.length) return withFoods(recordName, null, whole, null, history, 'exact')
 
@@ -244,50 +299,68 @@ function resolve(raw: string, history: History): Parsed | null {
   const hit = findFoods(key)
   if (past && hit?.match !== 'exact') {
     // 食品の表にない、自分で入れた料理。量を言ったら、その回数分
-    const half = spaced.amount && ['g', 'ml'].includes(spaced.amount.counter ?? '')
-    const times = spaced.amount && !half ? spaced.amount.n : 1
+    const weight = spaced.amount && ['g', 'ml'].includes(spaced.amount.counter ?? '')
+    const times = spaced.amount && !weight ? spaced.amount.n : 1
     return {
       name: recordName,
-      choices: [{ name: past.name, kcal: Math.round(past.kcal * times) }],
+      choices: [{ name: past.name, kcal: Math.round(past.kcal * times), unsure: spaced.amount !== null }],
       match: 'exact',
       unsureAmount: spaced.amount !== null,
     }
   }
   if (!hit) return { name: recordName, choices: [], match: 'unknown', unsureAmount: false }
-  return withFoods(recordName, spaced.amount ? null : (past ?? null), hit.foods, spaced.amount, history, hit.match)
+  return withFoods(recordName, past ?? null, hit.foods, spaced.amount, history, hit.match)
 }
 
-function withFoods(name: string, past: Past | null, list: Food[], amount: Amount | null, history: History, match: Parsed['match']): Parsed {
+function withFoods(name: string, past: Past | null, list: Food[], amount: Amount | null, history: History, match: Parsed['match'], pastHasAmount = false): Parsed {
   // よく食べる種類を先に（「おにぎり」でいつもツナマヨの人にはツナマヨ）
   const times = (f: Food) => history.get(normalize(f.name))?.count ?? 0
   const sorted = [...list].sort((a, b) => times(b) - times(a))
-  let unsure = false
-  const choices: SpokenChoice[] = past ? [{ name: past.name, kcal: past.kcal, unit: '前回の記録' }] : []
-  sorted.slice(0, CHOICE_LIMIT).forEach((f, i) => {
-    const scale = amount ? servings(amount, f.unit) : 1
-    if (i === 0 && !past && (scale === null || amount?.counter === 'big')) unsure = true
-    // 量を言っていなければ、自分が直して記録したカロリーを優先
-    const own = amount ? undefined : history.get(normalize(f.name))?.kcal
-    const kcal = own ?? Math.round(f.kcal * (scale ?? 1))
-    if (!choices.some((c) => c.name === f.name && c.kcal === kcal)) choices.push({ name: f.name, kcal, unit: f.unit })
-  })
-  return { name, choices, match, unsureAmount: unsure }
+  const scaleOf = (f: Food) => (amount ? servings(amount, f.unit) : { scale: 1, sure: true })
+  const choices: SpokenChoice[] = []
+  // 前に同じ言葉で記録したもの。量を言ったら掛けるが、前の1回分がどれだけだったかは分からないので注意を出す
+  if (past) {
+    // （「おにぎり 2個」のように量まで同じなら、前回の値そのまま）
+    const times = amount && !pastHasAmount
+    const scale = times && sorted[0] ? scaleOf(sorted[0]).scale : 1
+    choices.push({ name: past.name, kcal: Math.round(past.kcal * scale), unsure: !!times })
+  }
+  for (const f of sorted.slice(0, CHOICE_LIMIT)) {
+    if (choices.some((c) => c.name === f.name)) continue
+    const { scale, sure } = scaleOf(f)
+    // 自分が直して記録したカロリーを優先する
+    const own = history.get(normalize(f.name))?.kcal
+    const kcal = Math.round((own ?? f.kcal) * scale)
+    choices.push({ name: f.name, kcal, unsure: !sure || (amount !== null && own !== undefined && own !== f.kcal) })
+  }
+  return { name, choices, match, unsureAmount: choices[0]?.unsure ?? false }
 }
 
 const isHiragana = (c: string | undefined) => c !== undefined && /[ぁ-ん]/.test(c)
 
-/** 1つの文節を「と」・空白・「・」で分ける。いちばん多くの料理が分かる分け方を選ぶ（「とんかつ」「ハムとチーズのサンドイッチ」は切らない） */
+/** 量のすぐ後ろ。「の」や「入り・切り」などが続くときは、まだ料理の途中 */
+const RE_AFTER_AMOUNT = new RegExp(`${NUM}${COUNTER}半?(?:くらい|ぐらい|ほど)?(?=[^\\s・とのをがはも半)くぐほ])(?!切り|入り|盛り|分|目|定食)`, 'gi')
+/** 前に料理があって始まる「2個のおにぎり」 */
+const RE_BEFORE_AMOUNT = new RegExp(`${NUM}${COUNTER}半?の(?=.)`, 'gi')
+
+/** 1つの文節を「と」・空白・「・」・量の前後などで分ける。いちばん多くの料理が分かる分け方を選ぶ（「とんかつ」「ハムとチーズのサンドイッチ」は切らない） */
 function segment(chunk: string, history: History): { raw: string; parsed: Parsed }[] {
-  // [位置, 長さ, 切らないときの重み]
-  const cuts: { at: number; len: number; weight: number }[] = []
+  // at＝位置、len＝区切りの文字数、weight＝切らないときの減点、penalty＝切るときの減点
+  const cuts: { at: number; len: number; weight: number; penalty?: number }[] = []
   for (let i = 1; i < chunk.length - 1; i++) {
     const c = chunk[i]
     if (c === ' ' || c === '・') cuts.push({ at: i, len: 1, weight: 1.5 })
     else if (c === 'と' && chunk[i - 1] !== 'っ') {
       // 前後がひらがなだと言葉の一部かもしれないので、切らなくても減点しない
       cuts.push({ at: i, len: 1, weight: isHiragana(chunk[i - 1]) && isHiragana(chunk[i + 1]) ? 0 : 1.5 })
+    } else if (/[やにも]/.test(c) && !(isHiragana(chunk[i - 1]) && isHiragana(chunk[i + 1]))) {
+      // 「ラーメンに餃子」「パンや牛乳」。料理名の一部（トマトにんにく炒め）のことも多いので、分けるほうに少し減点
+      cuts.push({ at: i, len: 1, weight: 0, penalty: 0.3 })
     }
   }
+  for (const m of chunk.matchAll(RE_AFTER_AMOUNT)) cuts.push({ at: m.index + m[0].length, len: 0, weight: 1.5 })
+  for (const m of chunk.matchAll(RE_BEFORE_AMOUNT)) if (m.index > 0) cuts.push({ at: m.index, len: 0, weight: 1.5 })
+  cuts.sort((a, b) => a.at - b.at || a.len - b.len)
   const starts = [0, ...cuts.map((c) => c.at + c.len)]
   const ends = [...cuts.map((c) => c.at), chunk.length]
   type Best = { cost: number; parts: { raw: string; parsed: Parsed }[] }
@@ -299,18 +372,20 @@ function segment(chunk: string, history: History): { raw: string; parsed: Parsed
       if (!before) continue
       const raw = chunk.slice(starts[s], ends[e])
       if (raw.length > 60) continue
-      const parsed = resolve(raw, history)
+      let parsed = resolve(raw, history)
       const inner = cuts.slice(s, e)
-      let cost = 0
+      let cost = s > 0 ? (cuts[s - 1].penalty ?? 0) : 0
       if (parsed) {
-        if (parsed.match === 'exact') cost = -0.01
+        const joined = inner.reduce((sum, c) => sum + c.weight, 0)
+        // 「ハムとチーズのサンドイッチ」は1品
+        const compound = inner.length > 0 && inner.every((c) => chunk[c.at] === 'と' && c.len === 1) && /と[^と]+の/.test(raw)
+        if (parsed.match === 'exact' && !(parsed.saidKcal && joined > 0)) cost += -0.01
+        else if (inner.length === 0) cost += parsed.match === 'near' ? 0.5 : parsed.match === 'exact' ? -0.01 : 1
+        else if (compound && parsed.match !== 'unknown') cost += 0.9
         else {
-          cost = parsed.match === 'near' ? 0.5 : 1
-          if (inner.length) {
-            const compound = parsed.match === 'near' && inner.every((c) => chunk[c.at] === 'と') && /と[^と]+の/.test(raw)
-            // 「ハムとチーズのサンドイッチ」は1品。それ以外で近いものに寄せると、前の料理が消えてしまう
-            cost = compound ? 0.9 : 1 + inner.reduce((sum, c) => sum + c.weight, 0)
-          }
+          cost += 1 + joined
+          // 途中に区切りが残っているのに近いもので決めると、前の料理が消える。利用者に確かめてもらう
+          if (parsed.match === 'near') parsed = { ...parsed, choices: [], match: 'unknown', unsureAmount: false }
         }
       }
       const total = before.cost + cost
@@ -329,18 +404,18 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .normalize('NFKC')
     .replace(/(\d),(?=\d{3}(?!\d))/g, '$1') // 1,200 の桁区切り
     // 数・単位のまわりの空白（音声入力で入ることがある）は、区切りにしない
-    .replace(new RegExp(`[ \\t]+(?=${NUM}\\s*(?:${COUNTER}|kcal|キロカロリー|カロリー))`, 'gi'), '')
+    .replace(new RegExp(`[ \\t]+(?=${NUM}\\s*(?:${COUNTER}|kcal|キロカロリー|カロリー)(?!\\s*の))`, 'gi'), '')
     .replace(new RegExp(`(\\d)[ \\t]+(?=${COUNTER}|kcal|キロカロリー|カロリー)`, 'gi'), '$1')
     .replace(/[ \t]+(?=半分|大盛)/g, '')
     .replace(/[ \t]+と[ \t]+/g, 'と')
-  const chunks = clean.split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および/)
+  const chunks = clean.split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
   const history = historyOf(meals)
   const seen = new Map<string, number>()
   return chunks
     .map((c) => c.trim().replace(/\s+/g, ' '))
     .filter(Boolean)
     .flatMap((c) => segment(c, history))
-    .map(({ raw, parsed }) => {
+    .map(({ raw, parsed: { saidKcal: _, ...parsed } }) => {
       const id = raw.trim()
       const nth = (seen.get(id) ?? 0) + 1
       seen.set(id, nth)

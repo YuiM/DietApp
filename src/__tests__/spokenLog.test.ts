@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MealEntry } from '../types'
+import { foods } from '../foods'
 import { SPOKEN_MAX, parseSpoken, servings, splitAmount } from '../spokenLog'
 
 const meal = (name: string, kcal: number, date = '2026-12-20'): MealEntry => ({ id: `${date}-${name}`, date, type: 'lunch', name, kcal })
@@ -28,6 +29,7 @@ describe('ことばでまとめて記録（D-023）', () => {
     expect(read('ごはん200g')[0][1]).toBe(312)
     expect(read('りんご1個')[0][1]).toBe(140) // 1/2個で 70 kcal
     expect(read('りんご半分')[0][1]).toBe(70)
+    expect(read('チョコ1枚')[0][1]).toBe(280) // 板チョコ1/2枚で 140 kcal
     expect(read('ご飯半分')[0][1]).toBe(117)
     expect(read('ごはん大盛り')[0][1]).toBe(390) // 表にある「大盛り」の値
   })
@@ -49,7 +51,7 @@ describe('ことばでまとめて記録（D-023）', () => {
   })
 
   it('近いものは near、ないものは unknown で、黙って捨てない', () => {
-    expect(read('カレーうどん')).toEqual([['カレーうどん', 320, 'near']])
+    expect(read('肉うどん')).toEqual([['肉うどん', 320, 'near']])
     expect(read('謎料理と焼き鮭')).toEqual([['謎料理', null, 'unknown'], ['焼き鮭', 160, 'exact']])
   })
 
@@ -82,11 +84,96 @@ describe('ことばでまとめて記録（D-023）', () => {
   })
 
   it('servings：量の単位ごとの換算', () => {
-    const a = (n: number, counter: string) => ({ text: '', n, counter })
-    expect(servings(a(2, '枚'), '1枚')).toBe(2)
-    expect(servings(a(500, 'ml'), 'コップ1杯 200ml')).toBe(2.5)
-    expect(servings(a(8, '貫'), '10貫')).toBe(0.8)
-    expect(servings(a(2, '人前'), '5個')).toBe(2)
-    expect(servings(a(100, 'g'), '1皿')).toBeNull()
+    const a = (n: number, counter: string) => ({ n, counter })
+    const sure = (scale: number) => ({ scale, sure: true })
+    expect(servings(a(2, '枚'), '1枚')).toEqual(sure(2))
+    expect(servings(a(500, 'ml'), 'コップ1杯 200ml')).toEqual(sure(2.5))
+    expect(servings(a(8, '貫'), '10貫')).toEqual(sure(0.8))
+    expect(servings(a(2, '人前'), '5個')).toEqual(sure(2))
+    expect(servings(a(1, '丁'), '1/3丁 100g')).toEqual(sure(3))
+    expect(servings(a(2, '缶'), '350ml缶')).toEqual(sure(2))
+    expect(servings(a(100, 'g'), '1皿')).toEqual({ scale: 1, sure: false })
+    expect(servings(a(2, 'つ'), '1人前').sure).toBe(false) // 天ぷら2つ は2切れかもしれない
+  })
+
+  it('食品の単位と数え方が違うときは、倍にせず注意を出す（確認役の指摘1・2）', () => {
+    const cases: [string, number][] = [
+      ['ポテチ5枚', 330], ['ポテトチップス10枚', 330], ['枝豆10個', 70], ['ミックスナッツ10個', 150], ['ピザ1枚', 180],
+      ['寿司2皿', 220], ['寿司5皿', 550], // 1皿2貫
+    ]
+    for (const [text, kcal] of cases) {
+      const [i] = parseSpoken(text, [])
+      expect([text, i.choices[0].kcal, i.unsureAmount]).toEqual([text, kcal, true])
+    }
+  })
+
+  it('全食品 × よくある単位：単位に同じ数え方がないのに、注意なしで倍にしない', () => {
+    // 注意なしでよい言い換え。ここにない組み合わせが注意なしになったら落ちる
+    const bowl = /杯|皿|人前|食/
+    const allowed = (c: string, unit: string) =>
+      new RegExp(`\\d${c}`).test(unit) ||
+      (c === '缶' && unit.includes('缶')) ||
+      (c === 'つ' && /個|杯/.test(unit)) ||
+      ((c === '杯' || c === '皿') && bowl.test(unit)) ||
+      (c === '人前' && (bowl.test(unit) || /^(?:[2-9]|10)\D/.test(unit)))
+    const bad: string[] = []
+    for (const f of foods) {
+      for (const counter of ['個', '枚', '杯', '皿', '切れ', 'つ', '本', '袋', 'パック', '缶', '貫', '粒', '人前', 'g', 'ml']) {
+        for (const n of [1, 2, 5, 10, 200]) {
+          const { scale, sure } = servings({ n, counter }, f.unit)
+          if (sure && (!allowed(counter, f.unit) || scale > 4)) bad.push(`${f.name} ${n}${counter} → ${scale}人前`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('区切りの言葉がなくても、前の料理を黙って消さない（確認役の指摘3）', () => {
+    const cases: [string, (string | number | null)[][]][] = [
+      ['おにぎり2個みそ汁1杯', [['おにぎり 2個', 360], ['みそ汁 1杯', 40]]],
+      ['食パン2枚牛乳1杯', [['食パン 2枚', 300], ['牛乳 1杯', 130]]],
+      ['バナナもヨーグルトも食べた', [['バナナ', 90], ['ヨーグルト', 60]]],
+      ['おにぎりを食べてみそ汁を飲んだ', [['おにぎり', 180], ['みそ汁', 40]]],
+      ['ラーメンに餃子', [['ラーメン', 480], ['餃子', 300]]],
+      ['パンや牛乳', [['パン', 150], ['牛乳', 130]]],
+      ['みそ汁 2個のおにぎり', [['みそ汁', 40], ['おにぎり 2個', 360]]],
+      ['みそ汁2個のおにぎり', [['みそ汁', 40], ['おにぎり 2個', 360]]],
+      ['おにぎり2個くらいみそ汁', [['おにぎり 2個', 360], ['みそ汁', 40]]],
+      ['謎と弁当650kcal', [['謎', null], ['弁当', 650]]],
+      // 分けられないときは、カロリーを入れてもらう
+      ['おにぎりみそ汁', [['おにぎりみそ汁', null]]],
+      ['ご飯半分みそ汁', [['ご飯半分みそ汁', null]]],
+      ['うどんにてんぷら', [['うどんにてんぷら', null]]],
+      ['うどん天ぷらうどん', [['うどん天ぷらうどん', null]]],
+      ['トマトにんにく炒め', [['トマトにんにく炒め', null]]],
+    ]
+    for (const [text, want] of cases) expect([text, read(text).map((r) => r.slice(0, 2))]).toEqual([text, want])
+  })
+
+  it('全食品：よく使う2品を続けて言っても、どちらかが黙って消えない', () => {
+    const lost: string[] = []
+    for (const f of foods) {
+      const name = f.name.replace(/（.*?）/g, '')
+      for (const text of [`${name}とみそ汁`, `${name}1個みそ汁1杯`, `${name}みそ汁`, `みそ汁と${name}`]) {
+        const items = parseSpoken(text, [])
+        // 2品に分かれるか、分からないとして止まるか
+        if (items.length < 2 && items.every((i) => i.match !== 'unknown')) lost.push(text)
+      }
+    }
+    expect(lost).toEqual([])
+  })
+
+  it('料理名の最後の「も」を削らない（確認役の指摘4）', () => {
+    for (const t of ['さつまいも', 'じゃがいも', '焼きいも', 'とりきも', 'もも']) expect(read(t)[0][0]).toBe(t)
+    expect(read('バナナも')[0]).toEqual(['バナナ', 90, 'exact'])
+    expect(read('バナナ2本も')[0]).toEqual(['バナナ 2本', 180, 'exact'])
+    expect(read('焼きいも', [meal('焼きいも', 210)])[0]).toEqual(['焼きいも', 210, 'exact'])
+  })
+
+  it('直したカロリーは、量を言ったときも使い、確かめてもらう（確認役の指摘5）', () => {
+    const [i] = parseSpoken('おにぎり2個', [meal('おにぎり（鮭）', 250)])
+    expect(i.choices[0]).toMatchObject({ kcal: 500, unsure: true })
+    // 表のまま記録しただけなら、注意は出さない
+    expect(parseSpoken('おにぎり2個', [meal('おにぎり（鮭）', 180)])[0].unsureAmount).toBe(false)
   })
 })
