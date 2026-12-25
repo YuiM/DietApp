@@ -67,7 +67,15 @@ await run('P1 初心者', async (t) => {
   if (!/残り|あと/.test(txt)) throw new Error('今日の残りカロリーが見つからない: ' + txt.slice(0, 80))
   // 21時以降に夕食を記録すると、ワンタップ欄は間食に切り替わる（仕様）
   const ql = await page.locator('.quick-log').innerText().catch(() => '')
-  return `登録${regTaps}タップ・体重${wTaps}・初回の食事${mTaps}タップ（検索入力あり）。残りカロリー表示あり。ワンタップ欄に「おにぎり」${/おにぎり/.test(ql) ? 'あり' : 'なし（21時以降に夕食を記録すると間食に切り替わる）'}`
+  // ことばでまとめて記録（D-023）：2品を1回で記録し、合計が増える
+  t.reset()
+  await page.getByLabel('ことばでまとめて記録').fill('食パン2枚と牛乳')
+  await tap(page.getByRole('button', { name: /に2品（430 kcal）を記録/ }))
+  await page.getByRole('button', { name: '✓ 記録しました' }).waitFor({ timeout: 3000 })
+  const spokenTaps = t.taps()
+  const eaten = await page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals')).filter((m) => ['食パン 2枚', '牛乳'].includes(m.name)).reduce((s, m) => s + m.kcal, 0))
+  if (eaten !== 430) throw new Error('ことばで記録した2品の合計が 430 kcal にならない: ' + eaten)
+  return `ことばで2品 ${spokenTaps}タップ（入力あり）・登録${regTaps}タップ・体重${wTaps}・初回の食事${mTaps}タップ（検索入力あり）。残りカロリー表示あり。ワンタップ欄に「おにぎり」${/おにぎり/.test(ql) ? 'あり' : 'なし（21時以降に夕食を記録すると間食に切り替わる）'}`
 })
 
 await run('P2 中級者', async (t) => {

@@ -23,11 +23,17 @@ describe('foods', () => {
     expect(searchFoods('の', 3).length).toBeLessThanOrEqual(3)
   })
 
+  it('音声入力で出てくる漢字の書き方でも見つかる（D-023）', () => {
+    expect(searchFoods('ご飯')[0].name).toBe('白ごはん')
+    expect(searchFoods('みそ汁').map((f) => f.name)).toContain('味噌汁')
+    expect(searchFoods('唐揚げ')[0].name).toBe('鶏の唐揚げ')
+  })
+
   it('データに重複や不正な値がない', () => {
     const names = foods.map((f) => f.name)
     expect(new Set(names).size).toBe(names.length)
     for (const f of foods) {
-      expect(f.kcal).toBeGreaterThan(0)
+      expect(f.kcal).toBeGreaterThanOrEqual(0) // お茶・水は 0
       expect(f.kcal).toBeLessThan(3000)
     }
   })
