@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from '../types'
 import type { NextStep } from '../review'
 import { newId } from '../storage'
+import SpokenLog from './SpokenLog'
 import {
   ALLOWANCE_LOW,
   FREQUENT_DAYS,
@@ -72,6 +73,8 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
   const [lateNote, setLateNote] = useState(initial.late)
   const [added, setAdded] = useState<Added | null>(null)
   const [editing, setEditing] = useState(false)
+  // 「ことばでまとめて記録」から記録した直後（ボタンを「✓ 記録しました」にして残す）
+  const [spokenDone, setSpokenDone] = useState(false)
   // 何かを記録したら、出していた「目安内なら」の行をそのまま残す（行が消えると下の候補が指の下に
   // ずれてきて、二度押しで別のものを記録してしまうため）。取り消す・区分を変えると元に戻る。
   // open＝運動を記録しただけ（まだ押せる）、other＝ほかの食事を記録した、recorded＝この行から記録した
@@ -126,6 +129,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
     if (exerciseIds.size) setExercises((prev) => prev.filter((e) => !exerciseIds.has(e.id)))
     setAdded(null)
     setKeptFit(null)
+    setSpokenDone(false)
   }
 
   const nothingToShow = !lastSet && shownPresets.length === 0 && frequent.length === 0
@@ -144,6 +148,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
               setType(t.id)
               setAdded(null)
               setKeptFit(null)
+              setSpokenDone(false)
               setLateNote(false)
               setEditing(false)
             }}
@@ -270,6 +275,7 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
             onClick={() => {
               setEditing((e) => !e)
               setKeptFit(null)
+              setSpokenDone(false)
               setAdded(null)
             }}
           >
@@ -279,6 +285,18 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
       )}
       {editing && <p className="hint">ピン留めした候補はいつも先頭に出ます。外しても記録は消えません。</p>}
       {nothingToShow && <p className="hint">{label}を一度記録すると、次からここでワンタップで記録できます。</p>}
+      <SpokenLog
+        meals={meals}
+        label={label}
+        recorded={spokenDone}
+        onEdit={() => setSpokenDone(false)}
+        onAdd={(items) => {
+          addMeal(items, itemsText(items))
+          setSpokenDone(true)
+        }}
+        renderOver={(kcal) => <OverMark kcal={kcal} allowance={allowance} />}
+        overText={overText}
+      />
       {exerciseItems.length > 0 && (
         <div className="quick-items" role="group" aria-label="運動">
           {exerciseItems.map((x) => {

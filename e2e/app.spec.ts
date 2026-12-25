@@ -897,3 +897,87 @@ test.describe('目安内の候補の行が、下の候補の押し間違いを�
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   })
 })
+
+test.describe('ことばでまとめて記録（D-023）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  const stored = (page: Page) =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals') ?? '[]').map((m: { type: string; name: string; kcal: number }) => [m.type, m.name, m.kcal]))
+
+  async function start(page: Page) {
+    page.setDefaultTimeout(5000)
+    await page.clock.setFixedTime(new Date('2026-12-25T12:00:00+09:00'))
+    const external = await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await tab(page, 'ホーム').click()
+    return external
+  }
+
+  test('一文から2品を1タップで記録し、取り消せる。外へは送らない', async ({ page }) => {
+    const external = await start(page)
+    const card = page.locator('.quick-log')
+    const field = card.getByLabel('ことばでまとめて記録')
+    await field.fill('おにぎり2個とみそ汁')
+    const list = card.getByRole('list', { name: '読み取った料理' })
+    await expect(list.getByRole('listitem')).toHaveCount(2)
+    // 確定キーでは記録しない
+    await field.press('Enter')
+    expect(await stored(page)).toEqual([])
+    // 種類を選び直すとカロリーも変わる
+    await list.getByLabel('おにぎり 2個の種類').selectOption('おにぎり（ツナマヨ）')
+    await expect(list.getByLabel('おにぎり 2個のカロリー')).toHaveValue('460')
+
+    // 二度押ししても1回だけ記録し、下のボタンも押されない
+    await card.getByRole('button', { name: '昼食に2品（500 kcal）を記録' }).dblclick()
+    await expect(card.getByRole('button', { name: '✓ 記録しました' })).toBeVisible()
+    expect(await stored(page)).toEqual([['lunch', 'おにぎり 2個', 460], ['lunch', 'みそ汁', 40]])
+    await expect(field).toHaveValue('')
+
+    await card.getByRole('button', { name: '取り消す' }).click()
+    expect(await stored(page)).toEqual([])
+    await expect(card.getByText('✓ 記録しました')).toHaveCount(0)
+    expect(external).toEqual([])
+  })
+
+  test('見つからない料理はカロリーを入れるまで記録できず、除くこともできる', async ({ page }) => {
+    await start(page)
+    const card = page.locator('.quick-log')
+    const field = card.getByLabel('ことばでまとめて記録')
+    await field.fill('謎料理と焼き鮭')
+    const button = card.locator('.spoken-add')
+    await expect(button).toHaveText('カロリーを入れると記録できます')
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+
+    await card.getByRole('button', { name: '謎料理を除く' }).click()
+    await expect(button).toHaveText('昼食に1品を記録（160 kcal）')
+    await card.getByRole('button', { name: '謎料理を戻す' }).click()
+    await card.getByLabel('謎料理のカロリー').fill('99999')
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+    await card.getByLabel('謎料理のカロリー').fill('300')
+    // 書き足しても、入れたカロリーは残る
+    await field.fill('謎料理と焼き鮭とごはん')
+    await expect(button).toHaveText('昼食に3品を記録（694 kcal）')
+    await button.click()
+
+    // 次からは、入れたカロリーで読み取る
+    await field.fill('謎料理')
+    await expect(card.getByLabel('謎料理のカロリー')).toHaveValue('300')
+  })
+
+  test('読み取った行が出ていて文字が200%でも、横にはみ出さない', async ({ page }) => {
+    await start(page)
+    await page.getByLabel('ことばでまとめて記録').fill('おにぎり2個とカレーうどんと謎料理と刺身3切れ')
+    await expect(page.locator('.spoken-list li')).toHaveCount(4)
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 376).map((e) => `${e.tagName}.${e.className}`),
+    )
+    expect(wide).toEqual([])
+  })
+})

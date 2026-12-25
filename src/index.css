@@ -261,3 +261,19 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .rest-note button.link, .rest-offer button.link { margin-left: 8px; padding: 0 4px; min-height: 44px; font-size: 0.85rem; color: var(--accent); background: none; border: none; }
 .rest-offer { margin: 2px 0 0; text-align: right; }
 .rest-offer button.link { margin-left: 0; }
+/* ことばでまとめて記録（D-023） */
+.spoken { display: flex; flex-direction: column; gap: 8px; }
+.spoken label { gap: 4px; color: var(--text); font-size: 0.9rem; font-weight: 600; }
+.spoken .hint { margin: 0; }
+.spoken-add { min-height: 44px; }
+.spoken-add[aria-disabled="true"] { background: var(--accent-soft); color: var(--text); cursor: default; }
+.spoken-over { margin: 0; font-size: 0.85rem; }
+.spoken-list { list-style: none; margin: 0; padding: 0; }
+.spoken-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+.spoken-name { flex: 1 1 7em; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.spoken-off { color: var(--muted); font-weight: normal; text-decoration: line-through; }
+.spoken-list .small-btn { min-width: 44px; min-height: 44px; }
+.spoken-kcal { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 0.75rem; }
+.spoken-kcal input { width: 5.5em; min-width: 0; text-align: right; }
+.spoken-list .icon-btn { min-width: 44px; min-height: 44px; }
+.spoken-list select, .spoken-list .hint { flex: 1 1 100%; min-width: 0; }
