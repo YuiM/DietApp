@@ -176,4 +176,106 @@ describe('ことばでまとめて記録（D-023）', () => {
     // 表のまま記録しただけなら、注意は出さない
     expect(parseSpoken('おにぎり2個', [meal('おにぎり（鮭）', 180)])[0].unsureAmount).toBe(false)
   })
+
+  it('話し言葉の言い方を読む：「と、」「だけ」・器の名前・半袋・ゼロコーラ（D-028）', () => {
+    const cases: [string, (string | number | null)[][]][] = [
+      // 音声入力では「と」の後ろに「、」が入る
+      ['餃子3個と、ビール350ml', [['餃子 3個', 150], ['ビール 350ml', 140]]],
+      ['おにぎりと、みそ汁と、', [['おにぎり', 180], ['みそ汁', 40]]],
+      ['弁当650kcalと、お茶', [['弁当', 650], ['お茶', 0]]],
+      ['ポテトと、トマト', [['ポテト', 410], ['トマト', 40]]],
+      ['サラダだけ', [['サラダ', 80]]],
+      ['おにぎり1個だけ', [['おにぎり 1個', 180]]],
+      ['おにぎり1個だけみそ汁1杯', [['おにぎり 1個', 180], ['みそ汁 1杯', 40]]],
+      ['ご飯を半分だけ食べた', [['ご飯 半分', 117]]],
+      ['えのきだけ', [['えのきだけ', null]]], // きのこの名前は削らない
+      ['コップ1杯の牛乳', [['牛乳 1杯', 130]]],
+      ['牛乳をコップ2杯', [['牛乳 2杯', 260]]],
+      ['餃子とグラス1杯のワイン', [['餃子', 300], ['ワイン 1杯', 90]]],
+      ['ご飯をお茶碗1杯とみそ汁', [['ご飯 1杯', 234], ['みそ汁', 40]]],
+      ['ポテチ半袋', [['ポテチ 半袋', 165]]],
+      ['豆腐を半丁', [['豆腐 半丁', 105]]],
+      ['半袋のポテチ', [['ポテチ 半袋', 165]]],
+      ['おにぎり1個半', [['おにぎり 1個半', 270]]],
+      ['ゼロコーラ', [['ゼロコーラ', 0]]],
+      ['カロリーゼロのコーラ', [['カロリーゼロのコーラ', 0]]],
+      ['コーラ', [['コーラ', 225]]],
+      ['アイスコーヒー', [['アイスコーヒー', 5]]],
+      ['アイス', [['アイス', 200]]],
+    ]
+    for (const [text, want] of cases) expect([text, read(text).map((r) => r.slice(0, 2))]).toEqual([text, want])
+  })
+
+  it('全食品：「と、」「だけ」を付けても、名前だけのときと同じに読む（D-028）', () => {
+    const bad: string[] = []
+    for (const f of foods) {
+      const name = f.name.replace(/（.*?）/g, '')
+      const plain = JSON.stringify(read(name))
+      if (JSON.stringify(read(`${name}だけ`)) !== plain) bad.push(`${name}だけ`)
+      if (JSON.stringify(read(`${name}と、みそ汁`)[0]) !== JSON.stringify(read(name)[0])) bad.push(`${name}と、みそ汁`)
+      if (read(`${name}と、みそ汁`).length !== 2) bad.push(`${name}と、みそ汁（品数）`)
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('0 kcal の食品の記録があっても、「コーラ」は 0 kcal にならない（D-028、確認役の指摘）', () => {
+    for (const name of ['ゼロコーラ', 'コーラ（ゼロ）', 'コーラゼロ']) {
+      const past = [meal(name, 0), meal(name, 0, '2026-12-21')]
+      expect(read('コーラ', past)[0][1]).toBe(225)
+      expect(read('コーラ500ml', past)[0][1]).toBe(225)
+      expect(read('ハンバーガーとコーラ', past).map((r) => r[1])).toEqual([260, 225])
+      expect(read(name, past)).toEqual([[name.normalize('NFKC'), 0, 'exact']])
+    }
+    // ほかの食品も：0 kcal の食品だけを記録した人に、カロリーのある食品の名前で 0 を出さない
+    const zero = foods.filter((f) => f.kcal === 0).map((f) => meal(f.name, 0))
+    const bad = foods.filter((f) => f.kcal > 0).flatMap((f) => f.terms).filter((t) => read(t, zero)[0]?.[1] === 0 && read(t)[0]?.[1] !== 0)
+    expect(bad).toEqual([])
+  })
+
+  it('「コカ・コーラゼロ」を2品に分けない（確認役の指摘）', () => {
+    for (const t of ['コカ・コーラゼロ', 'コカ・コーラ ゼロ', 'コカコーラゼロ', 'コーラ ゼロ', 'コカ・コーラゼロ500ml', 'コカ・コーラ ゼロ 500ml']) {
+      expect([t, read(t).map((r) => r[1])]).toEqual([t, [0]])
+    }
+    expect(read('コカ・コーラ').map((r) => r[1])).toEqual([225])
+    expect(read('コカ・コーラとゼロコーラ').map((r) => r[1])).toEqual([225, 0])
+  })
+
+  it('全食品のよみ：量を前に置いても後ろに置いても同じに読む。名前の最後の「と」「も」「だけ」を削らない（確認役の指摘）', () => {
+    const bad: string[] = []
+    for (const t of new Set(foods.flatMap((f) => f.terms))) {
+      for (const n of ['1個', '2個', '1皿', '3本', '半袋', 'ふたつ']) {
+        // （）の付いた名前は、話し言葉では出ないので除く
+        if (/[()]/.test(t)) continue
+        const [head, tail] = [read(`${n}の${t}`), read(`${t}${n}`)]
+        if (JSON.stringify(head) !== JSON.stringify(tail)) bad.push(`${n}の${t}: ${JSON.stringify(head)} / ${JSON.stringify(tail)}`)
+      }
+      for (const tail of ['だけ', 'と、', 'だけと、']) {
+        if (read(`${t}${tail}`)[0]?.[1] !== read(t)[0]?.[1]) bad.push(`${t}${tail}`)
+      }
+    }
+    expect(bad).toEqual([])
+    // 表にない名前も削らない
+    expect(read('1袋のえのきだけ')).toEqual([['えのきだけ 1袋', null, 'unknown']])
+    expect(read('3本のさつまいも')).toEqual([['さつまいも 3本', null, 'unknown']])
+    expect(read('2個のバナナも')).toEqual([['バナナ 2個', 90, 'exact']])
+    expect(read('おにぎり2個だけと、みそ汁').map((r) => r[1])).toEqual([360, 40])
+  })
+
+  it('区切りのない「半パック」でも、前の料理を黙って消さない（確認役の指摘）', () => {
+    for (const c of ['半パック', '半袋', '1パック', '2ピース', '100グラム', '50ミリリットル', '2コ', '3ケ']) {
+      const items = read(`もずく${c}ご飯`)
+      expect([c, items.length > 1 || items[0][2] === 'unknown']).toEqual([c, true])
+    }
+  })
+
+  it('器の名前を含めて記録したものは、そのカロリーを使う（確認役の指摘）', () => {
+    const past = [meal('牛乳コップ 1杯', 200)]
+    expect(read('牛乳コップ1杯', past)[0][1]).toBe(200)
+    expect(read('牛乳 コップ 1杯', past)[0][1]).toBe(200)
+    expect(read('パンと牛乳コップ1杯', past).map((r) => r[1])).toEqual([150, 200])
+    expect(read('牛乳コップ1杯とコップ1杯の豆乳', past).map((r) => r[1])).toEqual([200, 110])
+    expect(read('ミルクコップ1杯', [meal('みるくコップ1杯', 180)])[0][1]).toBe(180)
+    expect(read('牛乳コップ1杯', [meal('謎(*+?[コップ', 1)])[0][1]).toBe(130) // 記号を含む名前で壊れない
+    expect(read('牛乳コップ1杯')[0][1]).toBe(130)
+  })
 })
