@@ -58,6 +58,10 @@ interface Amount {
 
 const RE_TAIL = new RegExp(`^(.+?)(?:を|が|は)?(${NUM})(${COUNTER})(半)?(?:くらい|ぐらい|ほど)?$`, 'i')
 const RE_HEAD = new RegExp(`^(${NUM})(${COUNTER})(半)?の(.+)$`, 'i')
+/** 「ポテチ半袋」「豆腐半丁」 */
+const HALF_COUNTER = '半(個|本|枚|杯|膳|皿|切れ|人前|パック|袋|缶|玉|丁)'
+const RE_HALF_TAIL = new RegExp(`^(.*[^\\d${KANJI}十])${HALF_COUNTER}$`)
+const RE_HALF_HEAD = new RegExp(`^${HALF_COUNTER}の(.+)$`)
 const RE_WAGO_TAIL = new RegExp(`^(.+?)(?:を|が|は)?(${Object.keys(WAGO).join('|')})$`)
 const RE_WAGO_HEAD = new RegExp(`^(${Object.keys(WAGO).join('|')})の(.+)$`)
 
@@ -67,6 +71,10 @@ export function splitAmount(s: string): { base: string; amount: Amount | null } 
   if (m) return amountOf(m[1], m[2], m[3], !!m[4], s)
   m = RE_HEAD.exec(s)
   if (m) return amountOf(m[4], m[1], m[2], !!m[3], s)
+  m = RE_HALF_TAIL.exec(s)
+  if (m) return { base: m[1].replace(/(.)[をのがは]$/, '$1'), amount: { text: `半${m[2]}`, n: 0.5, counter: m[2] } }
+  m = RE_HALF_HEAD.exec(s)
+  if (m) return { base: m[2], amount: { text: `半${m[1]}`, n: 0.5, counter: m[1] } }
   m = RE_WAGO_TAIL.exec(s)
   if (m) return { base: m[1], amount: { text: m[2], n: WAGO[m[2]], counter: 'つ' } }
   m = RE_WAGO_HEAD.exec(s)
@@ -179,7 +187,7 @@ function exactFoods(key: string): Food[] {
 }
 
 const foodTerms = [...new Set(foods.flatMap((f) => f.terms))].filter((t) => t.length >= 2)
-const RE_COUNT = new RegExp(`${NUM}${COUNTER}|(?:${Object.keys(WAGO).join('|')})|半分|大盛`, 'i')
+const RE_COUNT = new RegExp(`${NUM}${COUNTER}|(?:${Object.keys(WAGO).join('|')})|半分|大盛|${HALF_COUNTER}`, 'i')
 
 /** 後ろの語だけで決めると、前の料理が消えてしまうか（別の食品・量・つなぎの言葉が残っている） */
 function losesFront(rest: string): boolean {
@@ -266,12 +274,13 @@ const RE_KCAL = /(\d+(?:\.\d+)?)\s*(?:kcal|キロカロリー|カロリー)$/i
 function resolve(raw: string, history: History): Parsed | null {
   let text = trimFiller(raw.trim())
   if (!text) return null
-  // 「バナナも」の「も」。「さつまいも」「とりきも」を削らないよう、残りが食品・記録・量と分かるときだけ
-  if (/.も$/.test(text)) {
-    const cut = text.slice(0, -1)
+  // 「バナナも」「餃子3個と、」「サラダだけ」の後ろの言葉。「さつまいも」「えのきだけ」を削らないよう、残りが食品・記録・量・カロリーと分かるときだけ
+  const known = (t: string) => exactFoods(normalize(t)).length > 0 || history.has(normalize(t))
+  for (const tail of [/[もと]$/, /だけ$/]) {
+    const cut = text.replace(tail, '')
+    if (!cut || cut === text || known(text)) continue
     const { base, amount } = splitAmount(cut)
-    const known = (t: string) => exactFoods(normalize(t)).length > 0 || history.has(normalize(t))
-    if (!known(text) && (amount || known(base))) text = cut
+    if (amount || known(base) || RE_KCAL.test(cut)) text = cut
   }
   // 「弁当650キロカロリー」：言ったカロリーをそのまま使う
   const said = RE_KCAL.exec(text)
@@ -339,7 +348,7 @@ function withFoods(name: string, past: Past | null, list: Food[], amount: Amount
 const isHiragana = (c: string | undefined) => c !== undefined && /[ぁ-ん]/.test(c)
 
 /** 量のすぐ後ろ。「の」や「入り・切り」などが続くときは、まだ料理の途中 */
-const RE_AFTER_AMOUNT = new RegExp(`${NUM}${COUNTER}半?(?:くらい|ぐらい|ほど)?(?=[^\\s・とのをがはも半)くぐほ])(?!切り|入り|盛り|分|目|定食)`, 'gi')
+const RE_AFTER_AMOUNT = new RegExp(`${NUM}${COUNTER}半?(?:くらい|ぐらい|ほど)?(?:だけ)?(?=[^\\s・とのをがはも半)くぐほ])(?!だけ|切り|入り|盛り|分|目|定食)`, 'gi')
 /** 前に料理があって始まる「2個のおにぎり」 */
 const RE_BEFORE_AMOUNT = new RegExp(`${NUM}${COUNTER}半?の(?=.)`, 'gi')
 
@@ -407,6 +416,8 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .replace(new RegExp(`[ \\t]+(?=${NUM}\\s*(?:${COUNTER}|kcal|キロカロリー|カロリー)(?!\\s*の))`, 'gi'), '')
     .replace(new RegExp(`(\\d)[ \\t]+(?=${COUNTER}|kcal|キロカロリー|カロリー)`, 'gi'), '$1')
     .replace(/[ \t]+(?=半分|大盛)/g, '')
+    // 「牛乳をコップ2杯」「コップ1杯の牛乳」：器の名前は量の一部（どんぶり・ジョッキは大きさが違うので読まない）
+    .replace(new RegExp(`(?:コップ|グラス|お?茶碗|お椀)(?:に|で)?[ \\t]*(?=${NUM}杯)`, 'g'), '')
     .replace(/[ \t]+と[ \t]+/g, 'と')
   const chunks = clean.split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
   const history = historyOf(meals)
