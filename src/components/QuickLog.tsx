@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ExerciseEntry, MealEntry, MealPreset, MealType, QuickPrefs } from '../types'
 import type { NextStep } from '../review'
 import { newId } from '../storage'
-import SpokenLog from './SpokenLog'
+import SpokenLog, { type SpokenGroup } from './SpokenLog'
 import {
   ALLOWANCE_LOW,
   FREQUENT_DAYS,
@@ -112,6 +112,16 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
     const entries = items.map((i) => ({ id: newId(), date, type, name: i.name, kcal: i.kcal }))
     setMeals((prev) => [...prev, ...entries])
     remember({ mealIds: entries.map((e) => e.id) }, `${label}に「${text}」を記録しました（${sumKcal(items).toLocaleString()} kcal）`)
+  }
+
+  /** 「ことばでまとめて記録」：食事ごとに分けて、まとめて1回で記録する */
+  const addSpoken = (groups: SpokenGroup[]) => {
+    if (groups.length === 1 && groups[0].type === type) return addMeal(groups[0].items, itemsText(groups[0].items))
+    if (fit) setKeptFit((k) => (k && k.state !== 'open' ? k : { pick: fit, state: groups.some((g) => g.type === type) ? 'other' : 'open' }))
+    const entries = groups.flatMap((g) => g.items.map((i) => ({ id: newId(), date, type: g.type, name: i.name, kcal: i.kcal })))
+    setMeals((prev) => [...prev, ...entries])
+    const text = groups.map((g) => `${mealLabel(g.type)}に「${itemsText(g.items)}」`).join('、')
+    remember({ mealIds: entries.map((e) => e.id) }, `${text}を記録しました（${sumKcal(entries).toLocaleString()} kcal）`)
   }
 
   const addExercise = (x: QuickExercise) => {
@@ -287,11 +297,11 @@ export default function QuickLog({ date, meals, setMeals, presets, exercises, se
       {nothingToShow && <p className="hint">{label}を一度記録すると、次からここでワンタップで記録できます。</p>}
       <SpokenLog
         meals={meals}
-        label={label}
+        type={type}
         recorded={spokenDone}
         onEdit={() => setSpokenDone(false)}
-        onAdd={(items) => {
-          addMeal(items, itemsText(items))
+        onAdd={(groups) => {
+          addSpoken(groups)
           setSpokenDone(true)
         }}
         renderOver={(kcal) => <OverMark kcal={kcal} allowance={allowance} />}

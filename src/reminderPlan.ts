@@ -28,6 +28,8 @@ export interface RecordState {
   date: string
   weightToday: boolean
   mealToday: boolean
+  /** 今日もう何か（体重・食事・運動のどれか）を記録したか */
+  recordedToday: boolean
   /** 今日まだのときは昨日までの連続日数、記録済みなら今日を含む日数 */
   streak: number
   /** 今日以降のお休みの日（D-021。その日は鳴らさない） */
@@ -38,11 +40,13 @@ export function recordState(
   input: { weights: WeightEntry[]; meals: MealEntry[]; exercises: ExerciseEntry[]; restDays?: string[] },
   date: string,
 ): RecordState {
+  const streak = streakStatus(input, date)
   return {
     date,
     weightToday: input.weights.some((w) => w.date === date),
     mealToday: input.meals.some((m) => m.date === date),
-    streak: streakStatus(input, date).days,
+    recordedToday: streak.recordedToday,
+    streak: streak.days,
     restDates: (input.restDays ?? []).filter((d) => d >= date).sort(),
   }
 }
@@ -61,6 +65,10 @@ const titles: Record<Kind, string> = {
 
 function body(kind: Kind, isToday: boolean, state: RecordState): string {
   // 今日の分だけは連続日数がわかる（明日以降は今日記録するかで変わるので一般的な文にする）
+  if (isToday && state.recordedToday) {
+    // もう今日の分は数えているので、「記録すると+1日」とは言わない（D-031）
+    return `🔥 今日の記録で${state.streak}日連続です。${kind === 'weight' ? '体重' : '食事'}も記録しておきましょう。`
+  }
   if (isToday && state.streak > 0) {
     return `🔥 ${state.streak}日連続で記録中。今日も1つ記録すると${state.streak + 1}日になります。`
   }

@@ -270,6 +270,10 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .spoken-over { margin: 0; font-size: 0.85rem; }
 .spoken-list { list-style: none; margin: 0; padding: 0; }
 .spoken-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
+.spoken-meal { padding-top: 8px; border-top: 1px solid var(--border); }
+.spoken-meal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.spoken-meal-head select { width: auto; max-width: 100%; min-height: 44px; background: var(--accent-soft); border-color: transparent; font-weight: 700; }
+.spoken-meal .spoken-list li:first-child { border-top: 0; }
 .spoken-name { flex: 1 1 7em; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .spoken-off { color: var(--muted); font-weight: normal; text-decoration: line-through; }
 .spoken-list .small-btn { min-width: 44px; min-height: 44px; }

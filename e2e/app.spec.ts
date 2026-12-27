@@ -983,6 +983,43 @@ test.describe('ことばでまとめて記録（D-023）', () => {
     await expect(card.locator('.spoken-list')).not.toContainText('量は目安です')
   })
 
+  test('1日分をまとめて言うと食事ごとに分け、1タップで記録し、取り消せる（段階2）', async ({ page }) => {
+    await start(page)
+    const card = page.locator('.quick-log')
+    const field = card.getByLabel('ことばでまとめて記録')
+    await field.fill('朝はパンとコーヒー、昼はラーメン、おやつに謎料理')
+    const button = card.locator('.spoken-add')
+    await expect(button).toHaveText('「謎料理」のカロリーを入れると記録できます')
+    await expect(card.getByRole('list', { name: '朝食の読み取った料理' }).getByRole('listitem')).toHaveCount(2)
+    await card.getByLabel('謎料理のカロリー').fill('100')
+    await expect(button).toHaveText('朝食2品・昼食1品・間食1品を記録（735 kcal）')
+    // 食事を選び直せる
+    await card.getByLabel('謎料理を記録する食事').selectOption('昼食')
+    await expect(button).toHaveText('朝食2品・昼食2品を記録（735 kcal）')
+    await button.dblclick()
+    await expect(button).toHaveText('✓ 記録しました')
+    expect(await stored(page)).toEqual([
+      ['breakfast', 'パン', 150], ['breakfast', 'コーヒー', 5], ['lunch', 'ラーメン', 480], ['lunch', '謎料理', 100],
+    ])
+    await expect(card.getByRole('status')).toContainText('朝食に「パン・コーヒー」、昼食に「ラーメン・謎料理」を記録しました（735 kcal）')
+    // 選び直しは次の文に残らない
+    await field.fill('おやつにプリン')
+    await expect(button).toHaveText('間食に1品を記録（150 kcal）')
+    await field.fill('')
+    await card.getByRole('button', { name: '取り消す' }).click()
+    expect(await stored(page)).toEqual([])
+  })
+
+  test('いつの食事か分からない文は、分けずに知らせる（段階2）', async ({ page }) => {
+    await start(page)
+    const card = page.locator('.quick-log')
+    await card.getByLabel('ことばでまとめて記録').fill('朝食と昼食はパン')
+    await expect(card.locator('.spoken')).toContainText('全部、今日の昼食に入ります')
+    await expect(card.locator('.spoken-add')).toHaveText('昼食に1品を記録（150 kcal）')
+    await card.getByLabel('ことばでまとめて記録').fill('パン')
+    await expect(card.locator('.spoken')).not.toContainText('全部、今日の')
+  })
+
   test('開いたまま日付が変わったら「✓ 記録しました」を残さない', async ({ page }) => {
     await start(page)
     const card = page.locator('.quick-log')
@@ -995,18 +1032,20 @@ test.describe('ことばでまとめて記録（D-023）', () => {
     expect(await stored(page)).toEqual([['lunch', 'バナナ', 90]])
   })
 
-  test('読み取った行が出ていて文字が200%でも、横にはみ出さない', async ({ page }) => {
-    await start(page)
-    await page.getByLabel('ことばでまとめて記録').fill('おにぎり2個とカレーうどんと謎料理と刺身3切れ')
-    await expect(page.locator('.spoken-list li')).toHaveCount(4)
-    await page.evaluate(() => {
-      const css = new CSSStyleSheet()
-      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
-      document.adoptedStyleSheets = [css]
+  for (const text of ['おにぎり2個とカレーうどんと謎料理と刺身3切れ', '朝はおにぎり2個、昼はカレーうどん、夜は刺身3切れ、おやつにプリン']) {
+    test(`読み取った行が出ていて文字が200%でも、横にはみ出さない（${text.slice(0, 2)}）`, async ({ page }) => {
+      await start(page)
+      await page.getByLabel('ことばでまとめて記録').fill(text)
+      await expect(page.locator('.spoken-list li')).toHaveCount(4)
+      await page.evaluate(() => {
+        const css = new CSSStyleSheet()
+        css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+        document.adoptedStyleSheets = [css]
+      })
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 376).map((e) => `${e.tagName}.${e.className}`),
+      )
+      expect(wide).toEqual([])
     })
-    const wide = await page.evaluate(() =>
-      [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 376).map((e) => `${e.tagName}.${e.className}`),
-    )
-    expect(wide).toEqual([])
-  })
+  }
 })
