@@ -86,7 +86,7 @@ export function splitAmount(s: string, history?: ReadonlyMap<string, unknown>): 
   if (m) return { base: m[2], amount: { text: m[1], n: WAGO[m[1]], counter: 'つ' } }
   m = /^(.+?)(半分|大盛り?|大盛)$/.exec(s) ?? null
   if (m) return { base: dropParticle(m[1], history), amount: portion(m[2]) }
-  m = /^(半分|大盛り?)の?(.+)$/.exec(s)
+  m = /^(半分|大盛り?)の?\s*(.+)$/.exec(s)
   if (m) return { base: m[2], amount: portion(m[1]) }
   // 「おにぎり2」。商品名の数字（コーラ500 など）を量と間違えないよう、小さい数だけ
   m = /^(.*[^\d.])(\d{1,2})$/.exec(s)
@@ -310,7 +310,12 @@ function resolve(raw: string, history: History): Parsed | null {
   let text = trimFiller(raw.trim())
   if (!text) return null
   // 「650kcalの弁当2個も」は、後ろの「弁当2個も」をふつうに読む
-  const head = RE_KCAL_HEAD.exec(text)
+  // 「100kcalのゼリー」のように、カロリーを含む名前で記録したものは、その記録を使う
+  const own = [text, text.replace(/(?:だけ)?[もと]$|だけ$/, '')].some((t) => {
+    const { base, amount } = splitAmount(t, history)
+    return [t, base, base + (amount?.text ?? '')].some((n) => history.has(normalize(n)))
+  })
+  const head = own ? null : RE_KCAL_HEAD.exec(text)
   if (head) text = head[2]
   // 「バナナも」「餃子3個と、」「サラダだけ」の後ろの言葉。「さつまいも」「2個のとまと」「1袋のえのきだけ」を削らないよう、
   // 残りが食品・記録と分かるか、量・カロリーで終わるときだけ
@@ -335,9 +340,6 @@ function resolve(raw: string, history: History): Parsed | null {
     if (!text) return null
     if (!RE_HAS_KCAL.test(text)) return withSaidKcal(text, Number(said[1]), head !== null, history)
   }
-  // 「2個の100kcalのおにぎり」など、言ったカロリーの使い方が分からない。捨てずに確かめてもらう
-  if (RE_HAS_KCAL.test(text)) return { name: text, choices: [], match: 'unknown', unsureAmount: false }
-
   // 前に同じ言葉で記録したものがあれば、そのカロリー（直した値も次から効く）
   const spaced = splitAmount(text, history)
   const recordName = spaced.amount ? `${spaced.base} ${spaced.amount.text}` : text
@@ -352,6 +354,8 @@ function resolve(raw: string, history: History): Parsed | null {
   const key = normalize(spaced.base)
   if (!key) return null
   const past = history.get(key)
+  // 「2個の100kcalのおにぎり」など、言ったカロリーの使い方が分からない。捨てずに確かめてもらう
+  if (RE_HAS_KCAL.test(text) && !past) return { name: recordName, choices: [], match: 'unknown', unsureAmount: false }
   const hit = findFoods(key)
   if (past && hit?.match !== 'exact') {
     // 食品の表にない、自分で入れた料理。量を言ったら、その回数分

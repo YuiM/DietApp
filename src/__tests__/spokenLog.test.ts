@@ -300,7 +300,7 @@ describe('ことばでまとめて記録（D-023）', () => {
       ['おにぎり1個200kcal', 'おにぎり 1個', 200, false],
       ['ごはん200g312kcal', 'ごはん 200g', 312, false],
       // 使い方が分からない・大きすぎるカロリーは、入れてもらう
-      ['2個の100kcalのおにぎり', '2個の100kcalのおにぎり', null, false],
+      ['2個の100kcalのおにぎり', '100kcalのおにぎり 2個', null, false],
       ['6000kcalの弁当2個', '弁当 2個', null, false],
       ['弁当99999kcal', '弁当', null, false],
     ]
@@ -310,6 +310,15 @@ describe('ことばでまとめて記録（D-023）', () => {
       // 後ろに料理が続いても同じ
       if (!/食べた|も$/.test(text)) expect([text, read(`${text}とみそ汁`)]).toEqual([text, [[name, kcal, i.match], ['みそ汁', 40, 'exact']]])
     }
+  })
+
+  it('カロリーを含む名前で記録したものは、その記録を使う（確認役の指摘）', () => {
+    expect(read('100kcalゼリー', [meal('100kcalゼリー', 100)])).toEqual([['100kcalゼリー', 100, 'exact']])
+    expect(read('プロテインバー200kcal 2本', [meal('プロテインバー200kcal 2本', 400)])[0][1]).toBe(400)
+    expect(read('80kcalアイス', [meal('80kcalアイス', 80)])[0][1]).toBe(80)
+    expect(parseSpoken('80kcalアイス2個', [meal('80kcalアイス', 80)])[0].choices[0]).toMatchObject({ kcal: 160, unsure: true })
+    for (const t of ['100kcalのゼリー', '100kcalのゼリーも', '100kcalのゼリーだけ']) expect([t, read(t, [meal('100kcalのゼリー', 90)])[0][1]]).toEqual([t, 90])
+    expect(read('100kcalのゼリーを2個', [meal('100kcalのゼリー 2個', 170)])[0][1]).toBe(170)
   })
 
   it('全食品：言ったカロリーを、注意なしで別の値にしない（確認役の指摘）', () => {
