@@ -20,16 +20,17 @@ export interface SpokenDay {
   unread: boolean
 }
 
-/** 「朝ごはん大盛り」は「朝」＋「ごはん大盛り」 */
-const RICE = '(?:ご飯|御飯|ごはん|飯|めし)(?!大盛|半分|\\d)'
+/** ご飯の量。「朝ごはん大盛り」「朝ごはん 2杯」「朝ごはんとみそ汁」は「朝」＋「ごはん…」。「朝ごはん 2個のおにぎり」は朝食のこと */
+const RICE_AMOUNT = '[\\sを]*(?:大盛|小盛|特盛|並盛|半分|半膳|(?:お?茶碗|どんぶり|丼)|(?:\\d+(?:\\.\\d+)?|[一二三四五六七八九十]+)\\s*(?:杯|膳|g|グラム|kcal|キロカロリー|カロリー)(?!半?\\s*の))'
+const RICE = `(?:ご飯|御飯|ごはん|飯|めし)(?!${RICE_AMOUNT}|と(?!か|\\s*(?:お?昼|朝|お?夜|晩|お?夕)))`
 /** 「朝食べた」「朝食パン」の「朝食」は、「朝」＋「食べた」「食パン」 */
-const SHOKU = '食(?!べ|パン|ぱん)'
+const SHOKU = '食(?!べ|パン|ぱん|堂|事)'
 /** 長い言葉から順に */
 const WORDS: [MealType, string][] = [
-  ['snack', `夜${SHOKU}|夜中|深夜|おやつ|間${SHOKU}`],
+  ['snack', `夜${SHOKU}|夜中(?=[にはの\\s、。,:]|$)|深夜|おやつ|間${SHOKU}`],
   ['breakfast', `早?朝(?:${RICE}|${SHOKU})?`],
-  ['lunch', `お?昼(?:${RICE}|${SHOKU})?|ランチ`],
-  ['dinner', `夕方|お?(?:夕|晩|夜)(?:${RICE}|${SHOKU})?|ディナー`],
+  ['lunch', `お?昼(?:${RICE}|${SHOKU})?|ランチ(?!ョン|パック)`],
+  ['dinner', `夕方|晩酌|お?(?:夕|晩|夜)(?:${RICE}|${SHOKU})?|ディナー`],
 ]
 const RE_WORD = new RegExp(WORDS.map(([, w]) => `(${w})`).join('|'), 'g')
 const ANY_WORD = WORDS.map(([, w]) => w).join('|')
@@ -39,7 +40,7 @@ const RE_HAS_WORD = new RegExp(`(?!朝鮮|夕張)(?:${ANY_WORD}|${normalize('ラ
 
 /** ほかの日の話。「昨日の残りのカレー」のように料理の説明のときは除く */
 const RE_OTHER_DAY = new RegExp(
-  `(?:昨夜|昨晩|ゆうべ|翌朝|翌日|前日)|(?:昨日|きのう|一昨日|おととい|明日|あした|明後日|あさって|[月火水木金土日]曜日?)(?!の(?!${ANY_WORD}))`,
+  `(?:昨夜|昨晩|昨夕|ゆうべ|夕べ|翌朝|翌日|前日)|(?:昨日|きのう|一昨日|おととい|明日|あした|明後日|あさって|[月火水木金土日]曜日?)(?!の(?!${ANY_WORD}))`,
 )
 
 /** 「朝と昼はパン」「朝食・昼食は」：どちらの分か、1つに決められない */
@@ -57,7 +58,7 @@ const SKIP = '(?:何も|なにも|まだ)?(?:[食た]べて(?:い)?(?:ない|ま
 const RE_SKIP = new RegExp(`^${SKIP}(?:です|でした|に)?$`)
 const RE_SKIP_HEAD = new RegExp(`^${SKIP}`)
 
-const RE_KCAL_ONLY = /^[\d.,]+\s*(?:kcal|キロカロリー|カロリー)$/i
+const RE_KCAL_ONLY = /^(?:約|およそ|だいたい)?[\d.,]+\s*(?:kcal|キロカロリー|カロリー)$/i
 
 const spokenTerms = [...new Set(foods.flatMap((f) => f.terms))]
 /** 「昼にぎり寿司」「夜はんばーぐ」：「に」「は」が料理の名前の始まり */
@@ -66,6 +67,12 @@ const RE_NI_HA = /^(?:にんじん|にんにく|にぎり|にしん|にゅう|�
 /** 「くだもの」「ぺぺろんちーの」のように、「の」で終わる料理の名前で終わるか */
 const endsWithNo = (s: string) => /もの$/.test(s) || spokenTerms.some((t) => t.length >= 3 && t.endsWith('の') && normalize(s).endsWith(t))
 const startsFood = (s: string) => RE_NI_HA.test(s) || niHaFoods.some((t) => s.startsWith(t))
+
+/** 「昼に作ったカレー」「朝買ったパン」：いつ食べたかではなく、料理の説明 */
+const RE_MADE =
+  /^に?(?:作(?:った|って|り置)|つく(?:った|って)|買(?:った|って|い置)|残(?:った|した|して)|余(?:った|した)|(?:もら|貰)(?:った|って)|(?:炊|焼)い[たて]|(?:煮|茹で|ゆで|揚げ)た(?!まご)|(?:仕込|頼)ん[だで]|(?:注文|解凍|冷凍)し[たて]|届いた)/
+/** 食事の言葉のすぐ後ろにあっても、食事の区切りではないもの（「朝から」「朝鮮漬け」「昼寝」「夜店」） */
+const RE_NOT_MEAL = /^(?:[鮮張寝顔間休市空勤店景明日番型更練刊採摘獲のがを]|から|も|まで|どれ|とれ)/
 
 interface Mark {
   meal: MealType
@@ -95,6 +102,10 @@ function findMarks(text: string, meals: MealEntry[]): Mark[] | null {
     if (before === front && /[の毎昨翌前白一二三五両]$/.test(front) && !endsWithNo(front)) continue
     const rest = text.slice(end)
     if (RE_EATEN.test(rest)) return null // 「パンを朝に食べた」は、料理が前にある
+    if (RE_MADE.test(rest) && !startsFood(rest)) {
+      if (found.at(-1)?.to === from) continue // 「夜は昼に作ったカレー」
+      return null
+    }
     const atStart = before === '' || before !== front
     if (/[ァ-ヶ]/.test(m[0]) && !atStart) continue // 「お子様ランチに」
 
@@ -118,8 +129,8 @@ function findMarks(text: string, meals: MealEntry[]): Mark[] | null {
       found.push({ meal, from, to: end, loose: false })
     } else if (atStart || front.endsWith('と')) {
       const food = isFood()
-      // 「朝から」「朝鮮漬け」「昼寝」など、食事の区切りではないもの
-      if (food || !/^(?:[鮮張寝顔間休市空のがを]|から|も|まで)/.test(piece)) found.push({ meal, from, to: end + no, loose: false, weak: !food })
+      // 「ランチョンマット」のように、片仮名の言葉が続くだけのもの
+      if (food || !(RE_NOT_MEAL.test(piece) || (/^[ァ-ヶ]/.test(m[0]) && /^[ァ-ヶー]/.test(piece)))) found.push({ meal, from, to: end + no, loose: false, weak: !food })
     }
   }
   const strong = found.filter((m) => !m.weak)

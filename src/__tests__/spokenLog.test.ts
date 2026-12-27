@@ -282,6 +282,51 @@ describe('ことばでまとめて記録（D-023）', () => {
     expect(read('650kcalの弁当とお茶')).toEqual([['弁当', 650, 'exact'], ['お茶', 0, 'exact']])
   })
 
+  it('量とカロリーの両方を言ったとき：個数を無視せず、迷うものは確かめてもらう（確認役の指摘）', () => {
+    // [文, 記録する名前, カロリー, 確かめてもらうか]
+    const cases: [string, string, number | null, boolean][] = [
+      ['100kcalのおにぎり2個', 'おにぎり 2個', 200, true],
+      ['100kcalのおにぎりを2個食べた', 'おにぎり 2個', 200, true],
+      ['100kcalのおにぎりふたつも', 'おにぎり ふたつ', 200, true],
+      ['140kcalのビール2本', 'ビール 2本', 280, true],
+      ['650kcalの弁当2個', '弁当 2個', 1300, true],
+      ['100kcalのプリン1個', 'プリン 1個', 100, false],
+      ['約650kcalの弁当', '弁当', 650, false],
+      ['500kcalのごはん大盛り', 'ごはん 大盛り', 500, true],
+      ['312kcalのごはん200g', 'ごはん 200g', 312, true],
+      ['120kcalのおーとみーる', 'おーとみーる', 120, false],
+      ['おにぎり2個200kcal', 'おにぎり 2個', 200, true],
+      ['おにぎり2個で約200kcal', 'おにぎり 2個', 200, true],
+      ['おにぎり1個200kcal', 'おにぎり 1個', 200, false],
+      ['ごはん200g312kcal', 'ごはん 200g', 312, false],
+      // 使い方が分からない・大きすぎるカロリーは、入れてもらう
+      ['2個の100kcalのおにぎり', '2個の100kcalのおにぎり', null, false],
+      ['6000kcalの弁当2個', '弁当 2個', null, false],
+      ['弁当99999kcal', '弁当', null, false],
+    ]
+    for (const [text, name, kcal, unsure] of cases) {
+      const [i, ...more] = parseSpoken(text, [])
+      expect([text, i.name, i.choices[0]?.kcal ?? null, i.unsureAmount, more.length]).toEqual([text, name, kcal, unsure, 0])
+      // 後ろに料理が続いても同じ
+      if (!/食べた|も$/.test(text)) expect([text, read(`${text}とみそ汁`)]).toEqual([text, [[name, kcal, i.match], ['みそ汁', 40, 'exact']]])
+    }
+  })
+
+  it('全食品：言ったカロリーを、注意なしで別の値にしない（確認役の指摘）', () => {
+    const bad: string[] = []
+    const names = [...new Set(foods.flatMap((f) => [f.name.replace(/（.*?）/g, ''), ...f.terms]))].filter((t) => !/[()]|大盛/.test(t))
+    for (const t of names) {
+      for (const [amount, n] of [['', 1], ['1個', 1], ['2個', 2], ['3本', 3], ['ふたつ', 2], ['半分', 1], ['200g', 1]] as const) {
+        for (const [text, want] of [[`120kcalの${t}${amount}`, 120 * n], [`${t}${amount}120kcal`, 120]] as const) {
+          const items = parseSpoken(text, [])
+          if (items.length !== 1 || items[0].choices[0]?.kcal !== want) bad.push(text)
+          else if (n > 1 && !items[0].unsureAmount) bad.push(`${text}（注意なし）`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
   it('器の名前を含めて記録したものは、そのカロリーを使う（確認役の指摘）', () => {
     const past = [meal('牛乳コップ 1杯', 200)]
     expect(read('牛乳コップ1杯', past)[0][1]).toBe(200)

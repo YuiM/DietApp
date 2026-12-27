@@ -256,6 +256,8 @@ interface Parsed {
   unsureAmount: boolean
   /** カロリーを言葉で言った */
   saidKcal?: boolean
+  /** saidKcal のとき、名前が食品の表か記録にある（「120kcalのおーとみーる」を「と」で切らない） */
+  knownName?: boolean
 }
 
 interface Past {
@@ -281,13 +283,35 @@ function historyOf(meals: MealEntry[]): History {
   return out
 }
 
-const RE_KCAL = /(\d+(?:\.\d+)?)\s*(?:kcal|キロカロリー|カロリー)$/i
+const KCAL = '\\s*(?:kcal|キロカロリー|カロリー)'
+const RE_KCAL = new RegExp(`(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}$`, 'i')
 /** 「650kcalの弁当」 */
-const RE_KCAL_HEAD = /^(\d+(?:\.\d+)?)\s*(?:kcal|キロカロリー|カロリー)の(.+)$/i
+const RE_KCAL_HEAD = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}の(.+)$`, 'i')
+const RE_HAS_KCAL = new RegExp(`\\d${KCAL}`, 'i')
+
+/**
+ * カロリーを言った料理。量も言ったときは、
+ * - 「100kcalのおにぎり2個」：1個の値とみて個数を掛ける。全部での値かもしれないので、確かめてもらう
+ * - 「おにぎり2個200kcal」：全部での値とみて、そのまま。1個の値かもしれないので、2個以上なら確かめてもらう
+ * - 「500kcalのごはん大盛り」「200gのごはん312kcal」：重さや盛りには掛けない（前に置いたときは確かめてもらう）
+ */
+function withSaidKcal(text: string, said: number, isHead: boolean, history: History): Parsed {
+  const { base, amount } = splitAmount(text, history)
+  const name = amount ? `${base} ${amount.text}` : text
+  const counted = amount !== null && !['g', 'ml', 'half', 'big'].includes(amount.counter ?? '')
+  const kcal = Math.round(isHead && counted ? said * amount.n : said)
+  const unsure = amount !== null && (isHead ? !(counted && amount.n === 1) : counted && amount.n !== 1)
+  // 大きすぎる値は、言い間違い・聞き間違いとみて入れてもらう
+  if (kcal > 10000) return { name, choices: [], match: 'unknown', unsureAmount: false }
+  return { name, choices: [{ name, kcal, unsure }], match: 'exact', unsureAmount: unsure, saidKcal: true, knownName: exactFoods(normalize(base)).length > 0 || history.has(normalize(base)) }
+}
 
 function resolve(raw: string, history: History): Parsed | null {
   let text = trimFiller(raw.trim())
   if (!text) return null
+  // 「650kcalの弁当2個も」は、後ろの「弁当2個も」をふつうに読む
+  const head = RE_KCAL_HEAD.exec(text)
+  if (head) text = head[2]
   // 「バナナも」「餃子3個と、」「サラダだけ」の後ろの言葉。「さつまいも」「2個のとまと」「1袋のえのきだけ」を削らないよう、
   // 残りが食品・記録と分かるか、量・カロリーで終わるときだけ
   const known = (t: string) => exactFoods(normalize(t)).length > 0 || history.has(normalize(t))
@@ -305,15 +329,14 @@ function resolve(raw: string, history: History): Parsed | null {
     }
   }
   // 「弁当650キロカロリー」：言ったカロリーをそのまま使う
-  const head = RE_KCAL_HEAD.exec(text)
   const said = head ?? RE_KCAL.exec(text)
-  const saidKcal = said ? Math.round(Number(said[1])) : null
-  if (head) text = head[2]
-  else if (said) text = text.slice(0, said.index).replace(/[\sはがで]+$/, '')
-  if (!text) return null
-  if (saidKcal !== null && saidKcal <= 10000) {
-    return { name: text, choices: [{ name: text, kcal: saidKcal }], match: 'exact', unsureAmount: false, saidKcal: true }
+  if (said) {
+    if (!head) text = text.slice(0, said.index).replace(/[\sはがで]+$/, '')
+    if (!text) return null
+    if (!RE_HAS_KCAL.test(text)) return withSaidKcal(text, Number(said[1]), head !== null, history)
   }
+  // 「2個の100kcalのおにぎり」など、言ったカロリーの使い方が分からない。捨てずに確かめてもらう
+  if (RE_HAS_KCAL.test(text)) return { name: text, choices: [], match: 'unknown', unsureAmount: false }
 
   // 前に同じ言葉で記録したものがあれば、そのカロリー（直した値も次から効く）
   const spaced = splitAmount(text, history)
@@ -372,7 +395,7 @@ function withFoods(name: string, past: Past | null, list: Food[], amount: Amount
 const isHiragana = (c: string | undefined) => c !== undefined && /[ぁ-ん]/.test(c)
 
 /** 量のすぐ後ろ。「の」や「入り・切り」などが続くときは、まだ料理の途中 */
-const RE_AFTER_AMOUNT = new RegExp(`${NUM}${COUNTER}半?(?:くらい|ぐらい|ほど)?(?:だけ)?(?=[^\\s・とのをがはも半)くぐほ])(?!だけ|切り|入り|盛り|分|目|定食)`, 'gi')
+const RE_AFTER_AMOUNT = new RegExp(`${NUM}${COUNTER}半?(?:くらい|ぐらい|ほど)?(?:だけ)?(?=[^\\s・とのをがはも半)くぐほ])(?!だけ|切り|入り|盛り|分|目|定食|で?(?:約|およそ|だいたい)?\\d+(?:\\.\\d+)?${KCAL})`, 'gi')
 /** 前に料理があって始まる「2個のおにぎり」 */
 const RE_BEFORE_AMOUNT = new RegExp(`${NUM}${COUNTER}半?の(?=.)`, 'gi')
 
@@ -412,7 +435,7 @@ function segment(chunk: string, history: History): { raw: string; parsed: Parsed
         const joined = inner.reduce((sum, c) => sum + c.weight, 0)
         // 「ハムとチーズのサンドイッチ」は1品
         const compound = inner.length > 0 && inner.every((c) => chunk[c.at] === 'と' && c.len === 1) && /と[^と]+の/.test(raw)
-        if (parsed.match === 'exact' && !(parsed.saidKcal && joined > 0)) cost += -0.01
+        if (parsed.match === 'exact' && !(parsed.saidKcal && joined > 0 && !parsed.knownName)) cost += parsed.saidKcal && !parsed.knownName ? 0.5 : -0.01
         else if (inner.length === 0) cost += parsed.match === 'near' ? 0.5 : parsed.match === 'exact' ? -0.01 : 1
         else if (compound && parsed.match !== 'unknown') cost += 0.9
         else {
@@ -477,7 +500,7 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .map((c) => c.trim().replace(/\s+/g, ' '))
     .filter(Boolean)
     .flatMap((c) => segment(c, history))
-    .map(({ raw, parsed: { saidKcal: _, ...parsed } }) => {
+    .map(({ raw, parsed: { saidKcal: _, knownName: __, ...parsed } }) => {
       const id = raw.trim()
       const nth = (seen.get(id) ?? 0) + 1
       seen.set(id, nth)
