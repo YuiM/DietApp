@@ -15,6 +15,7 @@ import ReminderSection from './components/ReminderSection'
 import AiSection from './components/AiSection'
 import { applyReminders, remindersSupported } from './reminders'
 import { recordState } from './reminderPlan'
+import { useBackToBase } from './useBackToBase'
 
 type Tab = 'home' | 'weight' | 'meal' | 'exercise' | 'settings'
 
@@ -25,6 +26,8 @@ const tabs: { id: Tab; label: string; icon: string }[] = [
   { id: 'exercise', label: '運動', icon: '🏃' },
   { id: 'settings', label: '設定', icon: '⚙️' },
 ]
+
+const isTab = (v: unknown): v is Tab => tabs.some((t) => t.id === v)
 
 export default function App() {
   const [profile, setProfile] = useLocalStorage<Profile | null>('diet.profile', null)
@@ -50,6 +53,7 @@ export default function App() {
   // ホームの「昨日の食事を記録」で開く日（D-020）。タブバーで移ったときは今日に戻す
   const [mealDate, setMealDate] = useState<string | undefined>(undefined)
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
+  useBackToBase(tab, profile ? 'home' : 'settings', isTab, setTab)
   const [syncing, setSyncing] = useState(false)
   const [healthMessage, setHealthMessage] = useState<string | null>(null)
 

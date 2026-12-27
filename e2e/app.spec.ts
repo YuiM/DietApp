@@ -1049,3 +1049,88 @@ test.describe('ことばでまとめて記録（D-023）', () => {
     })
   }
 })
+
+test.describe('「戻る」でホームのタブに戻る（D-034）', () => {
+  const heading = (page: Page, name: string) => page.locator('.header').getByRole('heading', { name })
+  // 履歴の変化は少し遅れて届くので、足した履歴の有無がそろうまで待つ
+  const added = (page: Page) => page.evaluate(() => history.state?.dietTab ?? null)
+
+  /** 前のページ（空のページ）→ アプリ、の順に開いて登録する */
+  async function start(page: Page) {
+    await blockExternal(page)
+    await page.goto('about:blank')
+    await register(page)
+    await expect(heading(page, '体重')).toBeVisible()
+  }
+
+  test('どのタブからも1回でホームに戻り、記録は残る。ホームでもう1回押すとページを離れる', async ({ page }) => {
+    await start(page)
+    await tab(page, '食事').click()
+    await page.getByPlaceholder('料理名を入力して検索').fill('テスト弁当')
+    await page.getByPlaceholder('例: 650').fill('500')
+    await page.getByRole('button', { name: '追加する' }).click()
+    await expect(page.locator('.list').getByText('テスト弁当')).toBeVisible()
+    for (const name of ['運動', '設定', '体重', '食事']) await tab(page, name).click()
+
+    await page.goBack()
+    await expect(heading(page, 'ダイエット記録')).toBeVisible()
+    await expect(tab(page, 'ホーム')).toHaveClass('active')
+    expect(await page.evaluate(() => scrollY)).toBe(0)
+
+    // 「進む」で、いたタブに戻れる
+    await page.goForward()
+    await expect(heading(page, '食事')).toBeVisible()
+    await expect(page.locator('.list').getByText('テスト弁当')).toBeVisible()
+
+    await page.goBack()
+    await expect(heading(page, 'ダイエット記録')).toBeVisible()
+    await page.goBack()
+    expect(page.url()).toBe('about:blank')
+  })
+
+  test('タブバーでホームに戻ったあとは、「戻る」1回でページを離れる（空振りしない）', async ({ page }) => {
+    await start(page)
+    for (const name of ['食事', 'ホーム', '運動', 'ホーム']) {
+      await tab(page, name).click()
+      await expect.poll(() => added(page)).toBe(name === 'ホーム' ? null : name === '食事' ? 'meal' : 'exercise')
+    }
+    await page.goBack()
+    expect(page.url()).toBe('about:blank')
+  })
+
+  test('ホーム → 別のタブと続けて素早く押しても、そのタブが開いたままで、「戻る」でホームに戻る', async ({ page }) => {
+    await start(page)
+    await page.evaluate(() => {
+      const b = document.querySelectorAll<HTMLButtonElement>('.tabbar button')
+      for (const i of [0, 2, 0, 3]) b[i].click()
+    })
+    await expect.poll(() => added(page)).toBe('exercise')
+    await expect(heading(page, '運動')).toBeVisible()
+    await page.goBack()
+    await expect(heading(page, 'ダイエット記録')).toBeVisible()
+    await page.goBack()
+    expect(page.url()).toBe('about:blank')
+  })
+
+  test('別のタブで再読み込みしても、「戻る」が空振りしない', async ({ page }) => {
+    await start(page)
+    await tab(page, '食事').click()
+    await page.reload()
+    await expect(heading(page, 'ダイエット記録')).toBeVisible()
+    await expect.poll(() => added(page)).toBe(null)
+    await page.goBack()
+    expect(page.url()).toBe('about:blank')
+  })
+
+  test('登録の前は、最初の設定の画面から「戻る」1回でページを離れる', async ({ page }) => {
+    await blockExternal(page)
+    await page.goto('about:blank')
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'ようこそ 👋' })).toBeVisible()
+    await tab(page, '体重').click()
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: 'ようこそ 👋' })).toBeVisible()
+    await page.goBack()
+    expect(page.url()).toBe('about:blank')
+  })
+})
