@@ -10,7 +10,7 @@ const weight = (date: string): WeightEntry => ({ id: date, date, weightKg: 70 })
 describe('recordState', () => {
   it('今日の体重・食事の有無と連続日数', () => {
     const s = recordState({ weights: [weight('2026-12-15')], meals: [meal('2026-12-14')], exercises: [] }, '2026-12-15')
-    expect(s).toEqual({ date: '2026-12-15', weightToday: true, mealToday: false, streak: 2, restDates: [] })
+    expect(s).toEqual({ date: '2026-12-15', weightToday: true, mealToday: false, recordedToday: true, streak: 2, restDates: [] })
   })
 })
 
@@ -50,6 +50,17 @@ describe('planReminders（記録した日は鳴らない）', () => {
     const plan = planReminders(on, s, morning)
     expect(plan.find((p) => p.at.getDate() === 15)!.body).toContain('2日連続で記録中。今日も1つ記録すると3日')
     expect(plan.find((p) => p.at.getDate() === 16)!.body).not.toContain('連続')
+  })
+
+  it('今日もう何か記録していたら、連続日数を1日多く言わない（D-031）', () => {
+    const days = [meal('2026-12-14'), meal('2026-12-15')]
+    const s = recordState({ weights: [], meals: days, exercises: [] }, '2026-12-15')
+    const body = planReminders(on, s, morning).find((p) => p.title.startsWith('体重') && p.at.getDate() === 15)!.body
+    expect(body).toBe('🔥 今日の記録で2日連続です。体重も記録しておきましょう。')
+    // 運動だけを記録した日の食事の通知も同じ
+    const run = { id: 'x', date: '2026-12-15', name: '散歩', minutes: 30, kcal: 90 }
+    const plan = planReminders(on, recordState({ weights: [], meals: [], exercises: [run] }, '2026-12-15'), morning)
+    expect(plan.find((p) => p.title.includes('食事') && p.at.getDate() === 15)!.body).toBe('🔥 今日の記録で1日連続です。食事も記録しておきましょう。')
   })
 
   it('月をまたいでも日付が正しい', () => {

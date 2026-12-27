@@ -75,7 +75,15 @@ await run('P1 初心者', async (t) => {
   const spokenTaps = t.taps()
   const eaten = await page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals')).filter((m) => ['食パン 2枚', '牛乳'].includes(m.name)).reduce((s, m) => s + m.kcal, 0))
   if (eaten !== 430) throw new Error('ことばで記録した2品の合計が 430 kcal にならない: ' + eaten)
-  return `ことばで2品 ${spokenTaps}タップ（入力あり）・登録${regTaps}タップ・体重${wTaps}・初回の食事${mTaps}タップ（検索入力あり）。残りカロリー表示あり。ワンタップ欄に「おにぎり」${/おにぎり/.test(ql) ? 'あり' : 'なし（21時以降に夕食を記録すると間食に切り替わる）'}`
+  // 1日分をまとめて（段階2）：言った食事に分けて記録される
+  t.reset()
+  await page.getByLabel('ことばでまとめて記録').fill('朝はヨーグルト、昼は牛丼とサラダ、夜は寿司8貫')
+  await tap(page.getByRole('button', { name: /朝食1品・昼食2品・夕食1品（.*kcal）を記録/ }))
+  await page.getByRole('button', { name: '✓ 記録しました' }).waitFor({ timeout: 3000 })
+  const dayTaps = t.taps()
+  const day = await page.evaluate(() => JSON.parse(localStorage.getItem('diet.meals')).slice(-4).map((m) => `${m.type}:${m.name}`).join(' '))
+  if (day !== 'breakfast:ヨーグルト lunch:牛丼 lunch:サラダ dinner:寿司 8貫') throw new Error('1日分が食事ごとに分かれない: ' + day)
+  return `ことばで2品 ${spokenTaps}タップ・1日分（3食4品） ${dayTaps}タップ（入力あり）・登録${regTaps}タップ・体重${wTaps}・初回の食事${mTaps}タップ（検索入力あり）。残りカロリー表示あり。ワンタップ欄に「おにぎり」${/おにぎり/.test(ql) ? 'あり' : 'なし（21時以降に夕食を記録すると間食に切り替わる）'}`
 })
 
 await run('P2 中級者', async (t) => {

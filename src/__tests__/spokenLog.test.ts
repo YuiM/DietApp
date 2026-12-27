@@ -268,6 +268,20 @@ describe('ことばでまとめて記録（D-023）', () => {
     }
   })
 
+  it('「もの」で終わる名前・「2個の〜も」・「コーラ・ゼロ」・「650kcalの〜」を読む（2026-12-27）', () => {
+    const fruit = [meal('くだもの', 88)]
+    expect(read('くだもの1皿', fruit)).toEqual([['くだもの 1皿', 88, 'exact']])
+    expect(read('くだもの', fruit)[0][1]).toBe(88)
+    expect(read('くだもの1皿')[0][0]).toBe('くだもの 1皿')
+    expect(read('ぺぺろんちーのの2皿')[0][0]).toBe('ぺぺろんちーの 2皿')
+    expect(read('2個のミニトマトも')[0][0]).toBe('ミニトマト 2個')
+    expect(read('カレーと2個のミニトマトも').map((r) => r[0])).toEqual(['カレー', 'ミニトマト 2個'])
+    for (const t of ['コーラ・ゼロ', 'コカ・コーラ・ゼロ', 'コーラ・ゼロ 500ml']) expect([t, read(t).map((r) => r[1])]).toEqual([t, [0]])
+    expect(read('コーラ・ポテト').map((r) => r[1])).toEqual([225, 410])
+    // 前に置いたカロリーを捨てない
+    expect(read('650kcalの弁当とお茶')).toEqual([['弁当', 650, 'exact'], ['お茶', 0, 'exact']])
+  })
+
   it('器の名前を含めて記録したものは、そのカロリーを使う（確認役の指摘）', () => {
     const past = [meal('牛乳コップ 1杯', 200)]
     expect(read('牛乳コップ1杯', past)[0][1]).toBe(200)
