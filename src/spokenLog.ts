@@ -306,23 +306,27 @@ function withSaidKcal(text: string, said: number, isHead: boolean, history: Hist
   return { name, choices: [{ name, kcal, unsure }], match: 'exact', unsureAmount: unsure, saidKcal: true, knownName: exactFoods(normalize(base)).length > 0 || history.has(normalize(base)) }
 }
 
-/** カロリーだけの言葉（「200kcal」「約200キロカロリーくらい」） */
-const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}$`, 'i')
+/** カロリーだけの言葉（「200kcal」「約200キロカロリーくらいでした」） */
+const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$`, 'i')
 
 /**
- * すぐ前の料理（parts）のあとに、区切りをはさんでカロリーだけを言ったとき（D-037）。
- * 1品ならその値にする。2品以上・もう値を言っている・足し算（+）なら、どの分か分からないので値は変えない。どちらも注意を出す
+ * 料理（done。区切りごと）のあとに、区切りをはさんでカロリーだけを言ったとき（D-037）。
+ * 値を言っていない料理が、すぐ前の1品だけなら、その値にする。「パン、牛乳、500kcal」のように2品以上あれば合計かもしれず、
+ * 足し算（+）や、もう値を言った料理のあとも、どの分か分からないので値は変えない。どの場合も、前の料理すべてに注意を出す
  */
-function withLaterKcal(parts: { raw: string; parsed: Parsed }[], said: number, plus: boolean) {
-  const [{ raw, parsed }] = parts
-  if (parts.length === 1 && !parsed.saidKcal && !plus && said <= 10000) {
-    const choice: SpokenChoice = { name: parsed.name, kcal: Math.round(said), unsure: true }
-    return [{ raw, parsed: { ...parsed, choices: [choice], match: 'exact' as const, unsureAmount: true, saidKcal: true } }]
-  }
-  return parts.map((p) => ({
-    ...p,
-    parsed: { ...p.parsed, choices: p.parsed.choices.map((c) => ({ ...c, unsure: true })), unsureAmount: p.parsed.choices.length > 0 },
-  }))
+function withLaterKcal(done: { raw: string; parsed: Parsed }[][], said: number, plus: boolean) {
+  const last = done[done.length - 1]
+  const open = done.flat().filter((p) => !p.parsed.saidKcal)
+  const target = open.length === 1 && last.length === 1 && last[0] === open[0] && !plus && said <= 10000 ? open[0] : null
+  return done.map((parts) =>
+    parts.map((p) => {
+      if (p === target) {
+        const choice: SpokenChoice = { name: p.parsed.name, kcal: Math.round(said), unsure: true }
+        return { ...p, parsed: { ...p.parsed, choices: [choice], match: 'exact' as const, unsureAmount: true, saidKcal: true } }
+      }
+      return { ...p, parsed: { ...p.parsed, choices: p.parsed.choices.map((c) => ({ ...c, unsure: true })), unsureAmount: p.parsed.choices.length > 0 } }
+    }),
+  )
 }
 
 function resolve(raw: string, history: History): Parsed | null {
@@ -523,12 +527,11 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .map((c) => c.trim().replace(/\s+/g, ' '))
     .filter(Boolean)
     .reduce<{ raw: string; parsed: Parsed }[][]>((done, c) => {
-      // 「おにぎり2個、200kcal」（D-037）：カロリーだけの言葉を捨てない。すぐ前の料理の値とみて、確かめてもらう
+      // 「おにぎり2個、200kcal」（D-037）：カロリーだけの言葉を黙って捨てない
       const said = RE_KCAL_ONLY.exec(c)
-      const last = done.at(-1)
-      if (said && last?.length) done[done.length - 1] = withLaterKcal(last, Number(said[1]), clean.includes('+'))
-      else done.push(segment(c, history))
-      return done
+      if (said && done.length) return withLaterKcal(done, Number(said[1]), clean.includes('+'))
+      const parts = segment(c, history)
+      return parts.length ? [...done, parts] : done
     }, [])
     .flat()
     .map(({ raw, parsed: { saidKcal: _, knownName: __, ...parsed } }) => {

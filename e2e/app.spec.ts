@@ -1139,15 +1139,15 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
   test.use({ viewport: { width: 375, height: 812 } })
 
   /** 4週間、毎日 2,000 kcal 食べて体重が変わらない人（35歳・172cm・72kg・活動レベル低い）の記録を入れる */
-  async function fill(page: Page, days: number, kcal = 2000) {
+  async function fill(page: Page, days: number, kcal = 2000, lossPerDay = 0) {
     await page.clock.setFixedTime(new Date('2026-12-28T12:00:00+09:00'))
     await blockExternal(page)
     await register(page)
     await page.evaluate(
-      ([days, kcal]) => {
+      ([days, kcal, loss]) => {
         const day = (n: number) => new Date(Date.UTC(2026, 11, 28 - n)).toISOString().slice(0, 10)
         const range = Array.from({ length: days }, (_, i) => i + 1)
-        localStorage.setItem('diet.weights', JSON.stringify(range.map((n) => ({ id: `w${n}`, date: day(n), weightKg: n % 2 ? 72 : 72.4 }))))
+        localStorage.setItem('diet.weights', JSON.stringify(range.map((n) => ({ id: `w${n}`, date: day(n), weightKg: (n % 2 ? 72 : 72.4) + n * loss }))))
         localStorage.setItem(
           'diet.meals',
           JSON.stringify(
@@ -1158,7 +1158,7 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
           ),
         )
       },
-      [days, kcal],
+      [days, kcal, lossPerDay],
     )
     await page.reload()
     return page.getByTestId('expenditure')
@@ -1186,6 +1186,14 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
     const card = await fill(page, 5)
     await expect(page.getByRole('heading', { name: 'この1週間の振り返り' })).toBeVisible()
     await expect(card).toHaveCount(0)
+  })
+
+  test('食べる量が少なすぎる人には「このまま続けて大丈夫」と言わず、目標までは食べてよいと伝える', async ({ page }) => {
+    // 1日 900 kcal で、体重が4週間に約 3.9kg 減っている
+    const card = await fill(page, 28, 900, 0.139)
+    await expect(card.locator('.burn-range')).toBeVisible()
+    await expect(card).toContainText('食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です')
+    await expect(card).not.toContainText('続けて大丈夫')
   })
 
   test('食べた量と体重の動きが合わないときは、数字を出さずに見直す所を伝える', async ({ page }) => {

@@ -301,6 +301,15 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
     }
   }
 
+  // 目標よりずっと少ない（2割以上）ときは「この調子」と言わない。書き忘れのことも多いので、まず記録を見てもらう（D-029、確認役の指摘と同じ種類）
+  if (target != null && thisWeek.avgIntake != null && thisWeek.avgIntake < target * 0.8) {
+    return {
+      kind: 'keep',
+      title: '食べた量が目標よりかなり少なめです。書き忘れがなければ、目標までは食べて大丈夫です',
+      reason: `平均摂取は1日 ${fmt(thisWeek.avgIntake)} kcal、目標は ${fmt(target)} kcal`,
+    }
+  }
+
   return {
     kind: 'keep',
     title: 'この調子です。いまの食べ方を来週も続けましょう',

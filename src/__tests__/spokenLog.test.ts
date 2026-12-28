@@ -352,7 +352,7 @@ describe('料理のあとに、区切ってカロリーだけを言う（D-037�
   const full = (text: string) => parseSpoken(text, []).map((i) => [i.name, i.choices[0]?.kcal ?? null, i.unsureAmount])
 
   it('すぐ前の1品の値にして、確かめてもらう', () => {
-    for (const t of ['おにぎり2個、200kcal', 'おにぎり2個食べて200kcal', 'おにぎり2個。約200キロカロリー']) {
+    for (const t of ['おにぎり2個、200kcal', 'おにぎり2個食べて200kcal', 'おにぎり2個。約200キロカロリー', 'おにぎり2個、200kcalです', 'おにぎり2個、200kcalくらいでした', 'おにぎり2個食べて200kcalだった']) {
       expect(full(t)).toEqual([['おにぎり 2個', 200, true]])
     }
     expect(full('おにぎり2個、200kcal、みそ汁')).toEqual([['おにぎり 2個', 200, true], ['みそ汁', 40, false]])
@@ -364,6 +364,13 @@ describe('料理のあとに、区切ってカロリーだけを言う（D-037�
     const plain = parseSpoken('食パンと牛乳', []).map((i) => i.choices[0].kcal)
     expect(full('食パンと牛乳、300kcal')).toEqual([['食パン', plain[0], true], ['牛乳', plain[1], true]])
     expect(full('おにぎり2個+200kcal')).toEqual([['おにぎり 2個', 360, true]])
+    // 合計かもしれない（確認役の指摘）。並べ方によらず、前の料理すべてに注意を出す
+    for (const t of ['食パン、牛乳、500kcal', '食パン食べて、牛乳飲んで、500kcal', '食パン+牛乳、500kcal']) {
+      expect(full(t)).toEqual([['食パン', plain[0], true], ['牛乳', plain[1], true]])
+    }
+    expect(full('おにぎり、食パンと牛乳、900kcal').map((i) => i[2])).toEqual([true, true, true])
+    // 1品ずつ値を言う形は、それぞれの値
+    expect(full('食パン、200kcal、牛乳、100kcal')).toEqual([['食パン', 200, true], ['牛乳', 100, true]])
     expect(full('おにぎり2個200kcal、300kcal')).toEqual([['おにぎり 2個', 200, true]])
   })
 })

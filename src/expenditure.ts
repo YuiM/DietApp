@@ -1,5 +1,5 @@
 import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from './types'
-import { bmr, idealWeight, tdee } from './calc'
+import { bmi, bmr, idealWeight, targetCalories, tdee } from './calc'
 import { burnedOn, daysBetween } from './review'
 import { addDays, today } from './storage'
 
@@ -37,6 +37,10 @@ export type Expenditure =
       formula: number
       /** 設定からの計算とくらべて。幅の中なら same */
       verdict: 'same' | 'more' | 'less'
+      /** 食べた量が目標よりはっきり少ない */
+      underTarget: boolean
+      /** 「このままで大丈夫」と言ってよいか。食べる量が少なすぎる・減り方が速い・目標体重が低体重のときは言わない */
+      reassure: boolean
       mealDays: number
       avgIntake: number
       /** 4週間あたりの体重の変化 (kg)。減っていればマイナス */
@@ -83,9 +87,12 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     if (w.date >= start && w.date <= date) kgByDay.set(w.date, [...(kgByDay.get(w.date) ?? []), w.weightKg])
   }
   const points = [...kgByDay].map(([d, kgs]) => ({ x: at(d), y: mean(kgs) }))
+  // 標準体重より軽い人には「多く使っている」とき以外は何も出さない（減らす方向に読める結果や、記録をすすめたあとで消える案内を出さない）
+  const light = points.length > 0 && mean(points.map((p) => p.y)) < idealWeight(profile.heightCm)
   const lateWeights = points.filter((p) => p.x >= DAYS / 2).length
 
   if (full.length < MIN_MEAL_DAYS || points.length < MIN_WEIGHTS) {
+    if (light) return null
     // 始めたばかりの人には出さない。半分まで来たら、あとどれだけかを見せる
     if (full.length < MIN_MEAL_DAYS / 2 || points.length < MIN_WEIGHTS / 2) return null
     return { kind: 'need', mealDays: full.length, weights: points.length, spread: false }
@@ -96,7 +103,7 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     Math.min(lateWeights, points.length - lateWeights) < MIN_WEIGHT_HALF ||
     span < MIN_WEIGHT_SPAN
   ) {
-    return { kind: 'need', mealDays: full.length, weights: points.length, spread: true }
+    return light ? null : { kind: 'need', mealDays: full.length, weights: points.length, spread: true }
   }
 
   // 体重の傾き (kg/日)。ならした値（trend.ts）は始めの数週間は遅れて動き、減り方を小さく見積もるので、元の値から出す
@@ -116,20 +123,25 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
 
   // 約95%の幅（1.96 + 3/df は t 分布の近似）
   const margin = Math.max(MIN_MARGIN, (1.96 + 3 / df) * Math.hypot(weightError, intakeError))
-  if (margin > MAX_MARGIN) return { kind: 'noisy' }
+  if (margin > MAX_MARGIN) return light ? null : { kind: 'noisy' }
 
   const actual = avgIntake - slope * KCAL_PER_KG
   const base = bmr(profile, my)
   // 寝ているだけで使う量より少ない・ふつうの生活ではありえないほど多い
-  if (actual < base || actual > base * 2.6) return { kind: 'mismatch' }
+  if (actual < base || actual > base * 2.6) return light ? null : { kind: 'mismatch' }
 
   const burned = mean(Array.from({ length: DAYS }, (_, i) => burnedOn(addDays(start, i), input)))
   const formula = Math.round(tdee(profile, my) + burned)
   const low = round50(actual - margin, Math.floor)
   const high = round50(actual + margin, Math.ceil)
   const verdict = formula < low ? 'more' : formula > high ? 'less' : 'same'
-  // 標準体重より軽い人には、「目標のままでよい」「使う量が少ない」と読める結果を出さない
-  if (my < idealWeight(profile.heightCm) && verdict !== 'more') return null
+  if (light && verdict !== 'more') return null
+
+  const latest = points.reduce((a, b) => (b.x > a.x ? b : a)).y
+  const underTarget = avgIntake < targetCalories(profile, latest) - 100
+  // 週に体重の1%より速く減っている
+  const tooFast = -slope * 7 > my * 0.01
+  const reassure = !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
 
   return {
     kind: 'ok',
@@ -137,6 +149,8 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     high,
     formula,
     verdict,
+    underTarget,
+    reassure,
     mealDays: full.length,
     avgIntake: Math.round(avgIntake),
     weightChange: slope * DAYS,

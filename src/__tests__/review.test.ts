@@ -127,11 +127,19 @@ describe('次の一手（D-011）', () => {
   })
 
   it('うまくいっていれば、続けることをすすめる', () => {
-    const meals = [...daily(lastWeek, 'lunch', '定食', 1200), ...daily(thisWeek, 'lunch', '定食', 1000)]
+    const meals = [...daily(lastWeek, 'lunch', '定食', 1500), ...daily(thisWeek, 'lunch', '定食', 1300)]
     const next = weeklyReview({ ...base, weights: [], meals }).next
     expect(next?.kind).toBe('keep')
+    expect(next?.title).toContain('この調子です')
     expect(next?.todayHint).toBeUndefined()
     expect(next?.reason).toBe('目標内だった日は 7 / 7 日。平均摂取は先週より -200 kcal')
+  })
+
+  it('食べた量が目標の8割より少ないときは「この調子」と言わない', () => {
+    const next = (kcal: number) => weeklyReview({ ...base, weights: [], meals: daily([...lastWeek, ...thisWeek], 'lunch', '定食', kcal) }).next
+    expect(next(1200)?.title).toContain('この調子です')
+    expect(next(1199)?.title).toContain('目標までは食べて大丈夫です')
+    expect(next(700)?.reason).toBe('平均摂取は1日 700 kcal、目標は 1,500 kcal')
   })
 
   it('体重がなく目標が出せなくても、目標の要らない一手は出す（D-014）', () => {

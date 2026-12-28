@@ -125,12 +125,28 @@ describe('実際に使っているカロリーの見積もり（D-029 段階1）
     expect(estimateExpenditure(missing, TODAY)).toEqual({ kind: 'mismatch' })
   })
 
+  it('食べる量が少なすぎる・減り方が速い・目標体重が低体重の人には「大丈夫」と言わない（確認役の指摘）', () => {
+    const woman: Profile = { sex: 'female', age: 35, heightCm: 160, targetWeightKg: 52, activity: 'low', weeklyLossKg: 0.5 }
+    const run = (eat: number, burn: number, p: Partial<Profile> = {}, start = 60) =>
+      ok(estimateExpenditure({ ...person({ burn, eat, start }), profile: { ...woman, ...p } }, TODAY))
+    expect(run(700, 1500)).toMatchObject({ verdict: 'same', underTarget: true, reassure: false })
+    expect(run(600, 1450, { targetWeightKg: 42 })).toMatchObject({ verdict: 'same', underTarget: true, reassure: false })
+    // 目標どおり食べていても、減り方が速い・目標体重が低体重なら言わない
+    expect(run(1250, 2150, { activity: 'high' })).toMatchObject({ reassure: false })
+    expect(run(1400, 1500, { targetWeightKg: 42 })).toMatchObject({ underTarget: false, reassure: false })
+    expect(run(1400, 1500)).toMatchObject({ verdict: 'same', underTarget: false, reassure: true })
+  })
+
   it('標準体重より軽い人には「多く使っている」とき以外は出さない。18歳未満には出さない', () => {
     const light = (burn: number) => estimateExpenditure(person({ burn, eat: burn, start: 55 }), TODAY)
     const f = Math.round(tdee(profile, 55))
     expect(light(f)).toBeNull()
     expect(light(f - 200)).toBeNull()
     expect(light(f + 400)).toMatchObject({ kind: 'ok', verdict: 'more' })
+    // 「あと◯日分」と案内したあとで消えないよう、軽い人には途中の案内も出さない
+    const half = (start: number) => estimateExpenditure(person({ burn: 1700, eat: 1700, start, ate: (i) => i >= 18 }), TODAY)
+    expect(half(55)).toBeNull()
+    expect(half(75)).toMatchObject({ kind: 'need' })
     expect(estimateExpenditure({ ...person({ burn: 2000, eat: 2000 }), profile: { ...profile, age: 17 } }, TODAY)).toBeNull()
   })
 })

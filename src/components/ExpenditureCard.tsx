@@ -3,10 +3,19 @@ import { MIN_MEAL_DAYS, MIN_WEIGHTS } from '../expenditure'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('ja-JP')
 
-const verdictText = {
-  same: '設定からの計算と、ほぼ合っています。いまの目標のまま続けて大丈夫です。',
-  more: '設定からの計算より多く使っています。目標より減らさなくても大丈夫です。',
-  less: '設定からの計算より少なめです。食べる量を減らす前に、飲み物や間食の書き忘れと、設定の「活動レベル」を見直してみましょう。',
+type Ok = Extract<Expenditure, { kind: 'ok' }>
+
+const verdictText: Record<Ok['verdict'], string> = {
+  same: '設定からの計算と、ほぼ合っています。',
+  more: '設定からの計算より多く使っています。',
+  less: '設定からの計算より少なめです。飲み物や間食の書き忘れと、設定の「活動レベル」を見直してみましょう。',
+}
+
+/** 結果のあとに足す一言。食べる量を減らすほうには、決してすすめない */
+function advice({ verdict, underTarget, reassure }: Ok): string {
+  if (underTarget) return '食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です。'
+  if (!reassure || verdict === 'less') return ''
+  return verdict === 'same' ? 'いまの目標のまま続けて大丈夫です。' : '目標より減らさなくても大丈夫です。'
 }
 
 /** あとどれだけ記録すると見積もれるか（足りているものは書かない） */
@@ -41,7 +50,7 @@ export default function ExpenditureCard({ data }: { data: Expenditure }) {
   )
 }
 
-function Estimate({ data: d }: { data: Extract<Expenditure, { kind: 'ok' }> }) {
+function Estimate({ data: d }: { data: Ok }) {
   // 見積もりの幅と設定からの計算の両方が入る目盛り
   const pad = 150
   const from = Math.min(d.low, d.formula) - pad
@@ -63,7 +72,7 @@ function Estimate({ data: d }: { data: Extract<Expenditure, { kind: 'ok' }> }) {
         <span aria-hidden="true" className="burn-key" />
         設定からの計算 {fmt(d.formula)} kcal
       </p>
-      <p className="burn-text">{verdictText[d.verdict]}</p>
+      <p className="burn-text">{verdictText[d.verdict]}{advice(d)}</p>
       <details>
         <summary>計算のしかた</summary>
         <p className="hint">
