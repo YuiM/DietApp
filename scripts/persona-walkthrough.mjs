@@ -134,7 +134,18 @@ await run('P2 中級者', async (t) => {
   const streak = await review.locator('.streak-num').innerText()
   const weight = await page.locator('section', { has: page.getByRole('heading', { name: '体重' }) }).innerText()
   if (streak !== '7') throw new Error('連続記録が7にならない: ' + streak)
-  return `ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  // 4週間の記録から、1日に使っているカロリーを見積もる（D-029 段階1）。値は、食べた量（体重が横ばい）を幅が含むかで見る
+  await page.evaluate(() => {
+    const ymd = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+    const days = Array.from({ length: 28 }, (_, i) => i + 1)
+    localStorage.setItem('diet.weights', JSON.stringify(days.map((n) => ({ id: 'bw' + n, date: ymd(n), weightKg: 60 }))))
+    localStorage.setItem('diet.meals', JSON.stringify(days.flatMap((n) => [{ id: 'bl' + n, date: ymd(n), type: 'lunch', name: '定食', kcal: 700 }, { id: 'bd' + n, date: ymd(n), type: 'dinner', name: '焼き魚定食', kcal: 900 }])))
+  })
+  await page.reload()
+  const burn = (await page.locator('.burn-range').innerText({ timeout: 3000 })).trim()
+  const [low, high] = (burn.match(/[\d,]+/g) ?? []).map((n) => Number(n.replace(/,/g, '')))
+  if (!(low <= 1600 && 1600 <= high)) throw new Error('使っているカロリーの見積もりが 1,600 kcal を含まない: ' + burn)
+  return `使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {

@@ -1134,3 +1134,75 @@ test.describe('「戻る」でホームのタブに戻る（D-034）', () => {
     expect(page.url()).toBe('about:blank')
   })
 })
+
+test.describe('1日に使っているカロリーの見積もり（D-029）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  /** 4週間、毎日 2,000 kcal 食べて体重が変わらない人（35歳・172cm・72kg・活動レベル低い）の記録を入れる */
+  async function fill(page: Page, days: number, kcal = 2000) {
+    await page.clock.setFixedTime(new Date('2026-12-28T12:00:00+09:00'))
+    await blockExternal(page)
+    await register(page)
+    await page.evaluate(
+      ([days, kcal]) => {
+        const day = (n: number) => new Date(Date.UTC(2026, 11, 28 - n)).toISOString().slice(0, 10)
+        const range = Array.from({ length: days }, (_, i) => i + 1)
+        localStorage.setItem('diet.weights', JSON.stringify(range.map((n) => ({ id: `w${n}`, date: day(n), weightKg: n % 2 ? 72 : 72.4 }))))
+        localStorage.setItem(
+          'diet.meals',
+          JSON.stringify(
+            range.flatMap((n) => [
+              { id: `l${n}`, date: day(n), type: 'lunch', name: 'テスト定食', kcal: kcal * 0.4 },
+              { id: `d${n}`, date: day(n), type: 'dinner', name: 'テスト夕食', kcal: kcal * 0.6 },
+            ]),
+          ),
+        )
+      },
+      [days, kcal],
+    )
+    await page.reload()
+    return page.getByTestId('expenditure')
+  }
+
+  test('4週間の記録から幅で出し、設定からの計算とくらべる。目標は変えない', async ({ page }) => {
+    const card = await fill(page, 28)
+    await expect(card.locator('.burn-range')).toHaveText('1,900〜2,150 kcal（記録からの見積もり）')
+    await expect(card).toContainText('設定からの計算 1,952 kcal')
+    await expect(card).toContainText('いまの目標のまま続けて大丈夫です')
+    await expect(card.getByText('この4週間に食べた量は')).toBeHidden()
+    await card.getByText('計算のしかた').click()
+    await expect(card).toContainText('1日平均 2,000 kcal（2食以上を記録した 28日分）。体重はほぼ変わっていない')
+    // 目標は今までどおり、設定の式から（1,950 − 週0.5kg分 514 は男性の下限 1,500 を下回るので 1,500）
+    await expect(page.locator('.stats').first()).toContainText('目標1,500')
+  })
+
+  test('半分まで記録した人には、あとどれだけかを出す', async ({ page }) => {
+    const card = await fill(page, 9)
+    await expect(card).toContainText('あと 食事を2食以上記録した日が 5日分 ほどで')
+    await expect(card.locator('.burn-range')).toHaveCount(0)
+  })
+
+  test('始めたばかりの人には出さない', async ({ page }) => {
+    const card = await fill(page, 5)
+    await expect(page.getByRole('heading', { name: 'この1週間の振り返り' })).toBeVisible()
+    await expect(card).toHaveCount(0)
+  })
+
+  test('食べた量と体重の動きが合わないときは、数字を出さずに見直す所を伝える', async ({ page }) => {
+    const card = await fill(page, 28, 900)
+    await expect(card).toContainText('食事の書き忘れや、体重の入力まちがいがないか')
+    await expect(card.locator('.burn-range')).toHaveCount(0)
+  })
+
+  test('文字が200%でも横にはみ出さない', async ({ page }) => {
+    const card = await fill(page, 28)
+    await card.getByText('計算のしかた').click()
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    const wide = await card.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > 376).map((e) => e.className))
+    expect(wide).toEqual([])
+  })
+})

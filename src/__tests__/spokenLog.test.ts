@@ -347,3 +347,23 @@ describe('ことばでまとめて記録（D-023）', () => {
     expect(read('牛乳コップ1杯')[0][1]).toBe(130)
   })
 })
+
+describe('料理のあとに、区切ってカロリーだけを言う（D-037）', () => {
+  const full = (text: string) => parseSpoken(text, []).map((i) => [i.name, i.choices[0]?.kcal ?? null, i.unsureAmount])
+
+  it('すぐ前の1品の値にして、確かめてもらう', () => {
+    for (const t of ['おにぎり2個、200kcal', 'おにぎり2個食べて200kcal', 'おにぎり2個。約200キロカロリー']) {
+      expect(full(t)).toEqual([['おにぎり 2個', 200, true]])
+    }
+    expect(full('おにぎり2個、200kcal、みそ汁')).toEqual([['おにぎり 2個', 200, true], ['みそ汁', 40, false]])
+    // 見つからない料理も、言ったカロリーで記録できる
+    expect(full('なぞ料理、300kcal')).toEqual([['なぞ料理', 300, true]])
+  })
+
+  it('どの分か分からないときは値を変えず、どれも確かめてもらう', () => {
+    const plain = parseSpoken('食パンと牛乳', []).map((i) => i.choices[0].kcal)
+    expect(full('食パンと牛乳、300kcal')).toEqual([['食パン', plain[0], true], ['牛乳', plain[1], true]])
+    expect(full('おにぎり2個+200kcal')).toEqual([['おにぎり 2個', 360, true]])
+    expect(full('おにぎり2個200kcal、300kcal')).toEqual([['おにぎり 2個', 200, true]])
+  })
+})

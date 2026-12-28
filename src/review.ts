@@ -52,7 +52,8 @@ interface Input {
   restDays?: string[]
 }
 
-function burnedOn(date: string, { exercises, activity, useActiveEnergy }: Input) {
+/** その日の運動・活動の消費 (kcal) */
+export function burnedOn(date: string, { exercises, activity, useActiveEnergy }: Pick<Input, 'exercises' | 'activity' | 'useActiveEnergy'>) {
   const a = activity[date]
   if (useActiveEnergy && a?.activeKcal != null) return a.activeKcal
   return exercises.filter((e) => e.date === date).reduce((s, e) => s + e.kcal, 0)

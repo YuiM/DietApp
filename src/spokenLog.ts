@@ -306,6 +306,25 @@ function withSaidKcal(text: string, said: number, isHead: boolean, history: Hist
   return { name, choices: [{ name, kcal, unsure }], match: 'exact', unsureAmount: unsure, saidKcal: true, knownName: exactFoods(normalize(base)).length > 0 || history.has(normalize(base)) }
 }
 
+/** カロリーだけの言葉（「200kcal」「約200キロカロリーくらい」） */
+const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}$`, 'i')
+
+/**
+ * すぐ前の料理（parts）のあとに、区切りをはさんでカロリーだけを言ったとき（D-037）。
+ * 1品ならその値にする。2品以上・もう値を言っている・足し算（+）なら、どの分か分からないので値は変えない。どちらも注意を出す
+ */
+function withLaterKcal(parts: { raw: string; parsed: Parsed }[], said: number, plus: boolean) {
+  const [{ raw, parsed }] = parts
+  if (parts.length === 1 && !parsed.saidKcal && !plus && said <= 10000) {
+    const choice: SpokenChoice = { name: parsed.name, kcal: Math.round(said), unsure: true }
+    return [{ raw, parsed: { ...parsed, choices: [choice], match: 'exact' as const, unsureAmount: true, saidKcal: true } }]
+  }
+  return parts.map((p) => ({
+    ...p,
+    parsed: { ...p.parsed, choices: p.parsed.choices.map((c) => ({ ...c, unsure: true })), unsureAmount: p.parsed.choices.length > 0 },
+  }))
+}
+
 function resolve(raw: string, history: History): Parsed | null {
   let text = trimFiller(raw.trim())
   if (!text) return null
@@ -503,7 +522,15 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
   return chunks
     .map((c) => c.trim().replace(/\s+/g, ' '))
     .filter(Boolean)
-    .flatMap((c) => segment(c, history))
+    .reduce<{ raw: string; parsed: Parsed }[][]>((done, c) => {
+      // 「おにぎり2個、200kcal」（D-037）：カロリーだけの言葉を捨てない。すぐ前の料理の値とみて、確かめてもらう
+      const said = RE_KCAL_ONLY.exec(c)
+      const last = done.at(-1)
+      if (said && last?.length) done[done.length - 1] = withLaterKcal(last, Number(said[1]), clean.includes('+'))
+      else done.push(segment(c, history))
+      return done
+    }, [])
+    .flat()
     .map(({ raw, parsed: { saidKcal: _, knownName: __, ...parsed } }) => {
       const id = raw.trim()
       const nth = (seen.get(id) ?? 0) + 1

@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest'
+import { estimateExpenditure } from '../expenditure'
+import { tdee } from '../calc'
+import { addDays } from '../storage'
+import type { MealEntry, Profile } from '../types'
+
+const TODAY = '2026-12-28'
+const profile: Profile = { sex: 'male', age: 45, heightCm: 172, targetWeightKg: 65, activity: 'low', weeklyLossKg: 0.5 }
+
+interface Opt {
+  /** 本当に使っているカロリー */
+  burn: number
+  /** 食べた量 */
+  eat: number | ((i: number) => number)
+  start?: number
+  noise?: (i: number) => number
+  /** 記録した日か（0＝28日前、27＝昨日） */
+  ate?: (i: number) => boolean
+  weighed?: (i: number) => boolean
+}
+
+/** 本当の消費を決めて、そのとおりに体重が動く人の記録を作る */
+function person({ burn, eat, start = 75, noise = () => 0, ate = () => true, weighed = () => true }: Opt) {
+  const meals: MealEntry[] = []
+  const weights = []
+  let kg = start
+  for (let i = 0; i <= 28; i++) {
+    const date = addDays(TODAY, i - 28)
+    if (weighed(i)) weights.push({ id: `w${i}`, date, weightKg: Math.round((kg + noise(i)) * 10) / 10 })
+    if (i === 28) break
+    const kcal = typeof eat === 'number' ? eat : eat(i)
+    if (ate(i)) {
+      meals.push({ id: `l${i}`, date, type: 'lunch', name: '昼', kcal: kcal * 0.4 })
+      meals.push({ id: `d${i}`, date, type: 'dinner', name: '夜', kcal: kcal * 0.6 })
+    }
+    kg += (kcal - burn) / 7200
+  }
+  return { profile, weights, meals, exercises: [], activity: {}, useActiveEnergy: false }
+}
+const formula = Math.round(tdee(profile, 75)) // 約 1,927
+const ok = (r: ReturnType<typeof estimateExpenditure>) => {
+  if (r?.kind !== 'ok') throw new Error(`見積もりが出ない: ${JSON.stringify(r)}`)
+  return r
+}
+
+describe('実際に使っているカロリーの見積もり（D-029 段階1）', () => {
+  it('減っている・横ばい・増えている人で、本当の値が幅に入る', () => {
+    for (const [burn, eat] of [[2200, 1700], [2000, 2000], [1900, 2300]]) {
+      const r = ok(estimateExpenditure(person({ burn, eat }), TODAY))
+      expect(r.low).toBeLessThanOrEqual(burn)
+      expect(r.high).toBeGreaterThanOrEqual(burn)
+      expect(Math.sign(Math.round(r.weightChange * 10))).toBe(Math.sign(eat - burn))
+    }
+  })
+
+  it('体重が日ごとに上下し、記録のない日があっても、ほとんどの場合で本当の値が幅に入る', () => {
+    // 決まった種から作る乱数（毎回同じ結果になる）
+    let seed = 7
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const normal = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd())
+    let shown = 0
+    let hit = 0
+    for (let n = 0; n < 400; n++) {
+      const burn = 2150
+      const daily = Array.from({ length: 28 }, () => 1750 + normal() * 300)
+      const r = estimateExpenditure(
+        person({ burn, eat: (i) => daily[i], noise: () => normal() * 0.4, ate: () => rnd() < 0.8, weighed: () => rnd() < 0.8 }),
+        TODAY,
+      )
+      if (r?.kind !== 'ok') continue
+      shown++
+      if (r.low <= burn && burn <= r.high) hit++
+    }
+    expect(shown).toBeGreaterThan(300)
+    expect(hit / shown).toBeGreaterThan(0.93)
+  })
+
+  it('設定からの計算とくらべて、多い・同じ・少ないを出す', () => {
+    const verdict = (burn: number) => ok(estimateExpenditure(person({ burn, eat: burn }), TODAY)).verdict
+    expect(verdict(formula + 400)).toBe('more')
+    expect(verdict(formula)).toBe('same')
+    expect(verdict(formula - 250)).toBe('less')
+  })
+
+  it('記録した運動は、設定からの計算の側に足す', () => {
+    const p = person({ burn: 2100, eat: 2100 })
+    const exercises = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, date: addDays(TODAY, -1 - i * 2), name: '早歩き', minutes: 60, kcal: 300 }))
+    const before = ok(estimateExpenditure(p, TODAY))
+    const after = ok(estimateExpenditure({ ...p, exercises }, TODAY))
+    expect(after.formula - before.formula).toBe(150)
+    expect([after.low, after.high]).toEqual([before.low, before.high])
+  })
+
+  it('今日の食べかけの分と、1食しか記録していない日は平均に入れない', () => {
+    const p = person({ burn: 2000, eat: 2000, ate: (i) => i % 4 !== 0 })
+    const extra: MealEntry[] = [
+      { id: 't1', date: TODAY, type: 'breakfast', name: '朝', kcal: 100 },
+      { id: 't2', date: TODAY, type: 'lunch', name: '昼', kcal: 100 },
+      { id: 'o1', date: addDays(TODAY, -28), type: 'breakfast', name: '朝だけ', kcal: 100 },
+      { id: 'o2', date: addDays(TODAY, -28), type: 'snack', name: '間食', kcal: 100 },
+    ]
+    const r = ok(estimateExpenditure({ ...p, meals: [...p.meals, ...extra] }, TODAY))
+    expect(r.avgIntake).toBe(2000)
+    expect(r.mealDays).toBe(21)
+  })
+
+  it('記録が足りないときは数字を出さず、半分まで来たら進み具合を出す', () => {
+    const need = (days: number, weights = 29) =>
+      estimateExpenditure(person({ burn: 2000, eat: 2000, ate: (i) => i >= 28 - days, weighed: (i) => i > 28 - weights }), TODAY)
+    expect(need(0)).toBeNull()
+    expect(need(6)).toBeNull()
+    expect(need(7)).toEqual({ kind: 'need', mealDays: 7, weights: 29, spread: false })
+    expect(need(28, 3)).toBeNull()
+    expect(need(28, 7)).toEqual({ kind: 'need', mealDays: 28, weights: 7, spread: false })
+    // 日数は足りても、後半の2週間だけでは出さない
+    expect(need(14)).toMatchObject({ kind: 'need', spread: true })
+    expect(need(28, 10)).toMatchObject({ kind: 'need', spread: true })
+  })
+
+  it('体重の入力まちがい・大きな書き忘れがあるときは、数字を出さない', () => {
+    const typo = person({ burn: 2000, eat: 2000, noise: (i) => (i === 25 ? -48 : 0) })
+    expect(estimateExpenditure(typo, TODAY)).toEqual({ kind: 'noisy' })
+    // 1日 1,000 kcal しか記録していないのに体重が変わらない
+    const missing = person({ burn: 1000, eat: 1000 })
+    expect(estimateExpenditure(missing, TODAY)).toEqual({ kind: 'mismatch' })
+  })
+
+  it('標準体重より軽い人には「多く使っている」とき以外は出さない。18歳未満には出さない', () => {
+    const light = (burn: number) => estimateExpenditure(person({ burn, eat: burn, start: 55 }), TODAY)
+    const f = Math.round(tdee(profile, 55))
+    expect(light(f)).toBeNull()
+    expect(light(f - 200)).toBeNull()
+    expect(light(f + 400)).toMatchObject({ kind: 'ok', verdict: 'more' })
+    expect(estimateExpenditure({ ...person({ burn: 2000, eat: 2000 }), profile: { ...profile, age: 17 } }, TODAY)).toBeNull()
+  })
+})
