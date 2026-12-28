@@ -301,12 +301,26 @@ export function nextStep(input: Input, thisWeek: WeekStats, lastWeek: WeekStats,
     }
   }
 
-  // 目標よりずっと少ない（2割以上）ときは「この調子」と言わない。書き忘れのことも多いので、まず記録を見てもらう（D-029、確認役の指摘と同じ種類）
-  if (target != null && thisWeek.avgIntake != null && thisWeek.avgIntake < target * 0.8) {
-    return {
-      kind: 'keep',
-      title: '食べた量が目標よりかなり少なめです。書き忘れがなければ、目標までは食べて大丈夫です',
-      reason: `平均摂取は1日 ${fmt(thisWeek.avgIntake)} kcal、目標は ${fmt(target)} kcal`,
+  // 目標よりずっと少ない（2割以上）ときは「この調子」と言わない（D-029、確認役の指摘と同じ種類）。
+  // 今日の食べかけと、1食しか記録していない日（書き忘れが多い）は入れずに見る
+  if (target != null) {
+    const past = [...intakeByDay].filter(([d]) => d !== today())
+    const full = past.filter(([d]) => new Set(meals.filter((m) => m.date === d && m.type !== 'snack').map((m) => m.type)).size >= 2)
+    const avg = (list: [string, number][]) => list.reduce((s, [, k]) => s + k, 0) / list.length
+    if (full.length >= 3 && avg(full) < target * 0.8) {
+      return {
+        kind: 'keep',
+        title: '食べた量が目標よりかなり少なめです。書き忘れがなければ、目標までは食べて大丈夫です',
+        reason: `2食以上を記録した日の平均は1日 ${fmt(avg(full))} kcal、目標は ${fmt(target)} kcal`,
+      }
+    }
+    // 少ないのが食べた量なのか記録なのか分からない。どちらとも言わず、記録をすすめる
+    if (full.length < 3 && past.length > 0 && avg(past) < target * 0.8) {
+      return {
+        kind: 'keep',
+        title: '食べたものを1日2食以上記録すると、目標に合っているかが分かります',
+        reason: `この1週間で2食以上を記録した日は ${full.length}日です（今日を除く）`,
+      }
     }
   }
 

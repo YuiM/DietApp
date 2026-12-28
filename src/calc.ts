@@ -36,11 +36,13 @@ export function tdee(p: Profile, weightKg: number): number {
   return bmr(p, weightKg) * activityFactor[p.activity]
 }
 
+/** これより下の目標は出さない摂取カロリー (kcal/日) */
+export const intakeFloor = (p: Profile) => (p.sex === 'male' ? 1500 : 1200)
+
 /** 脂肪1kg ≈ 7,200kcal として1日の目標摂取カロリーを計算 */
 export function targetCalories(p: Profile, weightKg: number): number {
   const deficit = (p.weeklyLossKg * 7200) / 7
-  const floor = p.sex === 'male' ? 1500 : 1200
-  return Math.max(floor, Math.round(tdee(p, weightKg) - deficit))
+  return Math.max(intakeFloor(p), Math.round(tdee(p, weightKg) - deficit))
 }
 
 /** 標準体重 (BMI 22) */

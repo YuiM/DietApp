@@ -12,8 +12,8 @@ const verdictText: Record<Ok['verdict'], string> = {
 }
 
 /** 結果のあとに足す一言。食べる量を減らすほうには、決してすすめない */
-function advice({ verdict, underTarget, reassure }: Ok): string {
-  if (underTarget) return '食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です。'
+function advice({ verdict, eatMore, reassure }: Ok): string {
+  if (eatMore) return '食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です。'
   if (!reassure || verdict === 'less') return ''
   return verdict === 'same' ? 'いまの目標のまま続けて大丈夫です。' : '目標より減らさなくても大丈夫です。'
 }

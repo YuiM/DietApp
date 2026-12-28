@@ -132,9 +132,24 @@ describe('実際に使っているカロリーの見積もり（D-029 段階1）
     expect(run(700, 1500)).toMatchObject({ verdict: 'same', underTarget: true, reassure: false })
     expect(run(600, 1450, { targetWeightKg: 42 })).toMatchObject({ verdict: 'same', underTarget: true, reassure: false })
     // 目標どおり食べていても、減り方が速い・目標体重が低体重なら言わない
-    expect(run(1250, 2150, { activity: 'high' })).toMatchObject({ reassure: false })
+    // 目標は 下限の 1,200。食べた量は目標より多いが、週に1%（0.6kg）より速く減っている
+    expect(run(1300, 2000)).toMatchObject({ verdict: 'more', underTarget: false, eatMore: false, reassure: false })
+    expect(run(1500, 2000)).toMatchObject({ verdict: 'more', underTarget: false, reassure: true })
     expect(run(1400, 1500, { targetWeightKg: 42 })).toMatchObject({ underTarget: false, reassure: false })
     expect(run(1400, 1500)).toMatchObject({ verdict: 'same', underTarget: false, reassure: true })
+  })
+
+  it('「少なめ」の人には、減り方が速いか下限より少ないときだけ「目標までは食べて大丈夫」と伝える（確認役の指摘）', () => {
+    const run = (eat: number, burn: number, p: Partial<Profile> = {}) =>
+      ok(estimateExpenditure({ ...person({ burn, eat }), profile: { ...profile, weeklyLossKg: 0, ...p } }, TODAY))
+    // 目標 1,926 のほうが多すぎるかもしれない人
+    expect(run(1650, 1650)).toMatchObject({ verdict: 'less', underTarget: true, eatMore: false, reassure: false })
+    expect(run(1500, 1650)).toMatchObject({ verdict: 'less', eatMore: false })
+    expect(run(1490, 1650)).toMatchObject({ verdict: 'less', eatMore: true })
+    // 下限より多くても、週に1%（0.75kg）より速く減っている
+    expect(run(1600, 2500, { activity: 'high' })).toMatchObject({ verdict: 'less', eatMore: true })
+    // 「ほぼ同じ」なら、今までどおり伝える
+    expect(run(1650, 1926)).toMatchObject({ verdict: 'same', eatMore: true })
   })
 
   it('標準体重より軽い人には「多く使っている」とき以外は出さない。18歳未満には出さない', () => {

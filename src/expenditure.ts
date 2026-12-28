@@ -1,5 +1,5 @@
 import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from './types'
-import { bmi, bmr, idealWeight, targetCalories, tdee } from './calc'
+import { bmi, bmr, idealWeight, intakeFloor, targetCalories, tdee } from './calc'
 import { burnedOn, daysBetween } from './review'
 import { addDays, today } from './storage'
 
@@ -39,6 +39,8 @@ export type Expenditure =
       verdict: 'same' | 'more' | 'less'
       /** 食べた量が目標よりはっきり少ない */
       underTarget: boolean
+      /** 「目標までは食べて大丈夫」と伝えるか */
+      eatMore: boolean
       /** 「このままで大丈夫」と言ってよいか。食べる量が少なすぎる・減り方が速い・目標体重が低体重のときは言わない */
       reassure: boolean
       mealDays: number
@@ -141,6 +143,8 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
   const underTarget = avgIntake < targetCalories(profile, latest) - 100
   // 週に体重の1%より速く減っている
   const tooFast = -slope * 7 > my * 0.01
+  // 「少なめ」の人は、目標のほうが多すぎるかもしれない。減り方が速いか、下限より少ないときだけ伝える
+  const eatMore = underTarget && (verdict !== 'less' || tooFast || avgIntake < intakeFloor(profile))
   const reassure = !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
 
   return {
@@ -150,6 +154,7 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     formula,
     verdict,
     underTarget,
+    eatMore,
     reassure,
     mealDays: full.length,
     avgIntake: Math.round(avgIntake),
