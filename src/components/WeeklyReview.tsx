@@ -1,6 +1,8 @@
 import type { Review } from '../review'
 import { streakBadge } from '../review'
 import { formatMinutes } from '../storage'
+import type { Expenditure } from '../expenditure'
+import ExpenditureCard from './ExpenditureCard'
 
 function diff(now: number | null, prev: number | null, digits: number, unit: string, lowerIsGood = true) {
   if (now == null || prev == null) return null
@@ -14,7 +16,7 @@ function diff(now: number | null, prev: number | null, digits: number, unit: str
   )
 }
 
-export default function WeeklyReview({ review, children }: { review: Review; children?: React.ReactNode }) {
+export default function WeeklyReview({ review, expenditure, children }: { review: Review; expenditure?: Expenditure | null; children?: React.ReactNode }) {
   const { streak, thisWeek: w, lastWeek: l } = review
   const badge = streakBadge(streak)
 
@@ -113,6 +115,7 @@ export default function WeeklyReview({ review, children }: { review: Review; chi
           よく食べたもの: {w.topFoods.map((f) => `${f.name}（${f.count}回）`).join('、')}
         </p>
       )}
+      {expenditure && <ExpenditureCard data={expenditure} />}
       {children}
     </section>
   )

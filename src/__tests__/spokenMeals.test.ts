@@ -214,3 +214,10 @@ describe('1日分をまとめて話す（D-023 段階2）', () => {
     expect(new Set(keys).size).toBe(5)
   })
 })
+
+it('食事の中で「カレー、サラダ、800kcal」と言ったら、合計かもしれないので値を変えず、両方に注意を出す（D-037、確認役の指摘）', () => {
+  const plain = parseSpokenDay('夜はカレー、サラダ', []).sections[0].items.map((i) => i.choices[0].kcal)
+  const said = parseSpokenDay('夜はカレー、サラダ、800kcal', []).sections[0].items
+  expect(said.map((i) => i.choices[0].kcal)).toEqual(plain)
+  expect(said.map((i) => i.unsureAmount)).toEqual([true, true])
+})

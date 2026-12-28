@@ -6,6 +6,7 @@ import WeightChart from './WeightChart'
 import { forecast } from '../trend'
 import { canRest, daysBetween, normalizeRestDays, streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
 import WeeklyReview from './WeeklyReview'
+import { estimateExpenditure } from '../expenditure'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
 import QuickLog from './QuickLog'
@@ -177,7 +178,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
       </section>
 
-      <WeeklyReview review={review}>
+      <WeeklyReview review={review} expenditure={estimateExpenditure({ profile, weights, meals, exercises, activity, useActiveEnergy })}>
         <ShareBox build={(includeWeight) => weekText(review, includeWeight)} />
       </WeeklyReview>
     </>
