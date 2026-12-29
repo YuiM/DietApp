@@ -1,25 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { Expenditure, TargetProposal } from '../expenditure'
-import { MIN_MEAL_DAYS, MIN_WEIGHTS } from '../expenditure'
+import { estimateText, MIN_MEAL_DAYS, MIN_WEIGHTS } from '../expenditure'
 import type { TargetAdjust } from '../types'
 import { formatDate } from '../storage'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('ja-JP')
 
 type Ok = Extract<Expenditure, { kind: 'ok' }>
-
-const verdictText: Record<Ok['verdict'], string> = {
-  same: '設定からの計算と、ほぼ合っています。',
-  more: '設定からの計算より多く使っています。',
-  less: '設定からの計算より少なめです。飲み物や間食の書き忘れと、設定の「活動レベル」を見直してみましょう。',
-}
-
-/** 結果のあとに足す一言。食べる量を減らすほうには、決してすすめない */
-function advice({ verdict, eatMore, reassure }: Ok): string {
-  if (eatMore) return '食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です。'
-  if (!reassure || verdict === 'less') return ''
-  return verdict === 'same' ? 'いまの目標のまま続けて大丈夫です。' : '目標より減らさなくても大丈夫です。'
-}
 
 /** あとどれだけ記録すると見積もれるか（足りているものは書かない） */
 const left = ({ mealDays, weights }: { mealDays: number; weights: number }) =>
@@ -90,9 +77,11 @@ function TargetAdjuster({ proposal, control: c }: { proposal: TargetProposal | n
       <div role="status">
         {c.adjust && (
           <p className="burn-text" data-testid="target-adjusted">
-            {diff
-              ? `目標は、記録に合わせて ${fmt(c.target)} kcal にしています（設定からの計算は ${fmt(c.base)} kcal。${formatDate(c.adjust.date)} に変更）。`
-              : `記録に合わせた目標の変更は、いまの体重では使っていません。目標は設定からの計算の ${fmt(c.base)} kcal です。`}
+            {c.adjust.kcal === 0
+              ? `目標は、設定からの計算の ${fmt(c.base)} kcal に戻っています（${formatDate(c.adjust.date)} に変更）。`
+              : diff
+                ? `目標は、記録に合わせて ${fmt(c.target)} kcal にしています（設定からの計算は ${fmt(c.base)} kcal。${formatDate(c.adjust.date)} に変更）。`
+                : `記録に合わせた目標の変更は、いまの体重では使っていません。目標は設定からの計算の ${fmt(c.base)} kcal です。`}
           </p>
         )}
       </div>
@@ -113,7 +102,7 @@ function TargetAdjuster({ proposal, control: c }: { proposal: TargetProposal | n
             </button>
           </div>
         ))}
-      {c.adjust && (
+      {!!c.adjust?.kcal && (
         <button className="link burn-reset" disabled={locked} onClick={() => change(undefined)}>
           目標を設定からの計算に戻す
         </button>
@@ -141,7 +130,7 @@ function Estimate({ data: d }: { data: Ok }) {
         <span aria-hidden="true" className="burn-key" />
         設定からの計算 {fmt(d.formula)} kcal
       </p>
-      <p className="burn-text">{verdictText[d.verdict]}{advice(d)}</p>
+      <p className="burn-text">{estimateText(d)}</p>
     </>
   )
 }

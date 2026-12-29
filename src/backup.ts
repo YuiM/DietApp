@@ -100,7 +100,8 @@ function parseProfile(o: unknown): Profile | null {
 function parseTargetAdjust(o: unknown): TargetAdjust | undefined {
   if (!isObj(o) || !isDate(o.date) || typeof o.activeEnergy !== 'boolean') return undefined
   const kcal = numIn(o.kcal, ADJUST_MIN, ADJUST_MAX)
-  return kcal ? { kcal, date: o.date, activeEnergy: o.activeEnergy } : undefined
+  // 0 は「減らした分を戻した」。次の提案を待つ日付として残す
+  return kcal !== undefined ? { kcal, date: o.date, activeEnergy: o.activeEnergy } : undefined
 }
 
 function parseWeight(o: Obj): WeightEntry | null {

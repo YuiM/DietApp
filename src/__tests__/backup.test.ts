@@ -36,6 +36,8 @@ describe('readBackup', () => {
     const adjust = { kcal: -100, date: '2026-12-01', activeEnergy: false }
     const read = async (targetAdjust: unknown) => (await readBackup(file({ ...valid, profile: { ...valid.profile, targetAdjust } }))).profile
     expect(await read(adjust)).toEqual({ ...valid.profile, targetAdjust: adjust })
+    // 提案で設定からの計算に戻した印（次の提案を待つ日付）も残す
+    expect((await read({ ...adjust, kcal: 0 }))?.targetAdjust).toEqual({ ...adjust, kcal: 0 })
     for (const bad of [{ ...adjust, kcal: -900 }, { ...adjust, kcal: '100' }, { ...adjust, date: 'x' }, { ...adjust, activeEnergy: 1 }, 'x', null]) {
       expect(await read(bad)).toEqual(valid.profile)
     }

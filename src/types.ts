@@ -14,7 +14,7 @@ export interface Profile {
 }
 
 export interface TargetAdjust {
-  /** 設定からの計算に足す分 (kcal/日)。減らすときはマイナス */
+  /** 設定からの計算に足す分 (kcal/日)。減らすときはマイナス。0 は、直した分を提案で戻したとき（次の提案まで待つ日付だけ残す） */
   kcal: number
   /** 直した日 (YYYY-MM-DD) */
   date: string

@@ -115,7 +115,7 @@ export default function SettingsView({ profile, currentWeight, onSave, onResetTa
             <li><span className="grow">消費カロリー (推定)</span>{Math.round(tdee(draft, currentWeight)).toLocaleString()} kcal</li>
             <li><span className="grow">目標摂取カロリー</span><strong>{targetCalories(draft, currentWeight).toLocaleString()} kcal</strong></li>
           </ul>
-          {targetAdjust && (
+          {!!targetAdjust?.kcal && (
             <div data-testid="settings-adjust">
               <p className="hint">
                 目標は、記録に合わせて{adjusted ? `1日 ${adjusted > 0 ? '+' : '−'}${Math.abs(adjusted)} kcal 変えています` : '変えていますが、いまの体重では使っていません'}（{formatDate(targetAdjust.date)} に変更）。
@@ -123,7 +123,7 @@ export default function SettingsView({ profile, currentWeight, onSave, onResetTa
               <button className="link burn-reset" type="button" onClick={onResetTarget}>目標を設定からの計算に戻す</button>
             </div>
           )}
-          {profile?.targetAdjust && !targetAdjust && (
+          {!!profile?.targetAdjust?.kcal && !targetAdjust && (
             <p className="hint">この内容で保存すると、記録に合わせて変えた目標は、設定からの計算に戻ります。</p>
           )}
           <p className="hint">基礎代謝はMifflin-St Jeor式で計算しています。目安としてご利用ください。</p>

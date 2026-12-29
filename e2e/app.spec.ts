@@ -1251,6 +1251,35 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
     await expect(targetStat(page)).toContainText('目標1,904')
   })
 
+  test('増やした目標が多すぎたとき、見直すことを書いてから減らす提案を出す（確認役の指摘）', async ({ page }) => {
+    const card = await withProfile(page, { activity: 'moderate', targetAdjust: { kcal: 200, date: '2026-11-01', activeEnergy: false } }, 2200)
+    await expect(targetStat(page)).toContainText('目標2,204')
+    await expect(card).toContainText('設定の「活動レベル」を見直してみましょう')
+    await expect(card).not.toContainText('大丈夫')
+    await expect(card.getByRole('button', { name: 'どちらも見直しました' })).toBeVisible()
+  })
+
+  test('減らした目標を提案で元の計算に戻したら、戻ったことを書き、「戻す」ボタンは残さない（確認役の指摘）', async ({ page }) => {
+    const card = await withProfile(page, { weeklyLossKg: 0, targetAdjust: { kcal: -200, date: '2026-12-20', activeEnergy: false } }, 2100)
+    await expect(targetStat(page)).toContainText('目標1,750')
+    await card.getByRole('button', { name: '目標を 1,750 → 1,950 kcal にする' }).click()
+    await expect(targetStat(page)).toContainText('目標1,950')
+    await expect(card.getByTestId('target-adjusted')).toHaveText('目標は、設定からの計算の 1,950 kcal に戻っています（12/28 に変更）。')
+    await expect(card.getByRole('button', { name: '目標を設定からの計算に戻す' })).toHaveCount(0)
+    await tab(page, '設定').click()
+    await expect(page.getByRole('heading', { name: /あなたの数値/ })).toBeVisible()
+    await expect(page.getByTestId('settings-adjust')).toHaveCount(0)
+  })
+
+  test('消費カロリーの数え方（ヘルスケアの値）が変わったら、記録に合わせた変更は外れる（段階2）', async ({ page }) => {
+    await withProfile(page, { weeklyLossKg: 0.25, targetAdjust: { kcal: 200, date: '2026-12-01', activeEnergy: false } }, 2000)
+    await expect(targetStat(page)).toContainText('目標1,893')
+    await page.evaluate(() => localStorage.setItem('diet.health', JSON.stringify({ enabled: true, useActiveEnergy: true })))
+    await page.reload()
+    await expect(targetStat(page)).toContainText('目標1,693')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('diet.profile')!).targetAdjust)).toBeUndefined()
+  })
+
   test('活動レベルを直して保存すると、記録に合わせた変更は外れる（段階2）', async ({ page }) => {
     await withProfile(page, { weeklyLossKg: 0.25, targetAdjust: { kcal: 200, date: '2026-12-01', activeEnergy: false } }, 2000)
     await expect(targetStat(page)).toContainText('目標1,893')
