@@ -1,5 +1,5 @@
 import type { Review } from '../review'
-import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, QuickPrefs, WeightEntry } from '../types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, Profile, QuickPrefs, TargetAdjust, WeightEntry } from '../types'
 import { bmi, bmiLabel, targetCalories } from '../calc'
 import { addDays, today } from '../storage'
 import WeightChart from './WeightChart'
@@ -26,11 +26,12 @@ interface Props {
   setQuickPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
   onNavigate: (tab: 'weight' | 'meal' | 'exercise', opts?: { date?: string }) => void
+  onAdjustTarget: (a: TargetAdjust | undefined) => void
   restDays: string[]
   setRestDays: (fn: (prev: string[]) => string[]) => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs, restDays, setRestDays }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs, restDays, setRestDays, onAdjustTarget }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -178,7 +179,17 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
       </section>
 
-      <WeeklyReview review={review} expenditure={estimateExpenditure({ profile, weights, meals, exercises, activity, useActiveEnergy })}>
+      <WeeklyReview
+        review={review}
+        expenditure={estimateExpenditure({ profile, weights, meals, exercises, activity, useActiveEnergy })}
+        targetControl={{
+          target,
+          base: targetCalories({ ...profile, targetAdjust: undefined }, currentWeight),
+          adjust: profile.targetAdjust,
+          keepWeight: profile.weeklyLossKg === 0,
+          onAdjust: onAdjustTarget,
+        }}
+      >
         <ShareBox build={(includeWeight) => weekText(review, includeWeight)} />
       </WeeklyReview>
     </>

@@ -1,12 +1,13 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, Profile, WeightEntry } from './types'
-import { bmi, bmr, idealWeight, intakeFloor, targetCalories, tdee } from './calc'
+import type { DailyActivity, ExerciseEntry, MealEntry, Profile, TargetAdjust, WeightEntry } from './types'
+import { ADJUST_MAX, ADJUST_MIN, bmi, bmr, idealWeight, intakeFloor, targetCalories, tdee } from './calc'
 import { burnedOn, daysBetween } from './review'
 import { addDays, today } from './storage'
 
 /**
  * 実際に使っているカロリーの見積もり（D-029 段階1）。
  * 「食べた量の平均 − 体重の変化ぶん」で出し、設定からの計算（calc.ts の tdee ＋ 運動・活動）と比べる。
- * 体に関わる数字なので、記録が足りない・つじつまが合わないときは数字を出さない。目標は変えない
+ * 体に関わる数字なので、記録が足りない・つじつまが合わないときは数字を出さない。
+ * ずれているときは目標の直し方を1つ提案する（段階2）。ここでは計算だけで、目標は本人が押したときだけ変わる
  */
 
 const DAYS = 28
@@ -20,6 +21,24 @@ const MIN_WEIGHT_SPAN = 20
 /** 幅（±）の下限と、これより広ければ出さない上限 (kcal) */
 const MIN_MARGIN = 100
 const MAX_MARGIN = 300
+
+/** 1回に動かす量の上限と、これより小さければ提案しない量 (kcal)。減らすほうは小さくする */
+const STEP_UP = 200
+const STEP_DOWN = 100
+const MIN_STEP = 50
+/** 一度直したら、新しい目標で4週間たつまで次を提案しない */
+export const ADJUST_WAIT_DAYS = 28
+/** 食べ方を変えた始めの2週間は水分で体重が動くので、見積もりの4週間より前の2週間にも、この日数の記録がいる */
+const LEAD_DAYS = 14
+const MIN_LEAD = 5
+
+/** 目標の直し方の提案（D-029 段階2） */
+export interface TargetProposal {
+  /** いまの目標と、直したあとの目標 (kcal) */
+  from: number
+  to: number
+  adjust: TargetAdjust
+}
 
 export type Expenditure =
   /** 記録がもう少し必要。spread は、数は足りていて期間がかたよっているとき */
@@ -37,6 +56,8 @@ export type Expenditure =
       formula: number
       /** 設定からの計算とくらべて。幅の中なら same */
       verdict: 'same' | 'more' | 'less'
+      /** いまの目標（本人が直した分を含む）が、見積もりに対して多め・合っている・少なめ。直していなければ verdict の裏返し */
+      fit: 'high' | 'ok' | 'low'
       /** 食べた量が目標よりはっきり少ない */
       underTarget: boolean
       /** 「目標までは食べて大丈夫」と伝えるか */
@@ -47,6 +68,8 @@ export type Expenditure =
       avgIntake: number
       /** 4週間あたりの体重の変化 (kg)。減っていればマイナス */
       weightChange: number
+      /** 目標の直し方。すすめないほうがよいときは null */
+      proposal: TargetProposal | null
     }
 
 interface Input {
@@ -139,13 +162,52 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
   const verdict = formula < low ? 'more' : formula > high ? 'less' : 'same'
   if (light && verdict !== 'more') return null
 
-  const latest = points.reduce((a, b) => (b.x > a.x ? b : a)).y
-  const underTarget = avgIntake < targetCalories(profile, latest) - 100
+  // ホームの目標と同じ体重（いちばん新しい記録）で計算する
+  const latest = input.weights.reduce((a, b) => (b.date >= a.date ? b : a)).weightKg
+  const target = targetCalories(profile, latest)
+  const underTarget = avgIntake < target - 100
   // 週に体重の1%より速く減っている
   const tooFast = -slope * 7 > my * 0.01
-  // 「少なめ」の人は、目標のほうが多すぎるかもしれない。減り方が速いか、下限より少ないときだけ伝える
-  const eatMore = underTarget && (verdict !== 'less' || tooFast || avgIntake < intakeFloor(profile))
+  // 標準体重より軽くなると、減らした分は使われていない（targetCalories と同じ）
+  const saved = profile.targetAdjust?.kcal ?? 0
+  const now = saved < 0 && latest < idealWeight(profile.heightCm) ? 0 : saved
+  const current = formula + now
+  const fit = current > high ? 'high' : current < low ? 'low' : 'ok'
+  // 目標のほうが多すぎるかもしれない人には、減り方が速いか、下限より少ないときだけ伝える。
+  // 標準体重より軽い人には、目標を増やしていても伝える（食べる量が足りずに痩せているかもしれない）
+  const thin = latest < idealWeight(profile.heightCm) && verdict !== 'less'
+  const eatMore = underTarget && (fit !== 'high' || thin || tooFast || avgIntake < intakeFloor(profile))
   const reassure = !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
+
+  const lead = new Set(input.meals.filter((m) => m.date < start && m.date >= addDays(start, -LEAD_DAYS)).map((m) => m.date))
+
+  /** 目標をどれだけ直すか。迷うときは提案しない */
+  const propose = (): TargetProposal | null => {
+    if (fit === 'ok') return null
+    // 目標まで食べていない人には、目標を動かす前に「目標まで食べる」が先
+    if (underTarget || lead.size < MIN_LEAD) return null
+    const gap = (low + high) / 2 - current
+    const since = profile.targetAdjust ? daysBetween(profile.targetAdjust.date, date) : ADJUST_WAIT_DAYS
+    // 減らした目標を増やすほうへ直すときは待たない
+    if (since >= 0 && since < ADJUST_WAIT_DAYS && !(saved < 0 && gap > 0)) return null
+    if (gap < 0) {
+      // 目標より多く食べているなら、減らす前にいまの目標に近づけるのが先
+      if (avgIntake > target + burned + 100) return null
+      if (tooFast || latest <= profile.targetWeightKg || latest < idealWeight(profile.heightCm)) return null
+      if (bmi(profile.targetWeightKg, profile.heightCm) < 18.5) return null
+      // ヘルスケアの活動量は、活動レベルと二重に数えていて「少なめ」に出やすい（D-029 の残り）
+      if (input.useActiveEnergy) return null
+    }
+    // いまの目標が下限で止まっている人は、計算上の値が下限に届くまでの分は目標が動かない。その分は1回の上限に数えない
+    const hidden = Math.max(0, target - (tdee(profile, latest) - (profile.weeklyLossKg * KCAL_PER_KG) / 7 + now))
+    const step = Math.trunc(Math.min(STEP_UP + hidden, Math.max(-STEP_DOWN, gap)) / 10) * 10
+    const kcal = Math.min(ADJUST_MAX, Math.max(ADJUST_MIN, now + step))
+    const adjust = { kcal, date, activeEnergy: input.useActiveEnergy }
+    const to = targetCalories({ ...profile, targetAdjust: adjust }, latest)
+    // 下限や基礎代謝で止まって、ほとんど変わらない・逆に動くとき
+    if ((to - target) * Math.sign(gap) < MIN_STEP) return null
+    return { from: target, to, adjust }
+  }
 
   return {
     kind: 'ok',
@@ -153,11 +215,37 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     high,
     formula,
     verdict,
+    fit,
     underTarget,
     eatMore,
     reassure,
     mealDays: full.length,
     avgIntake: Math.round(avgIntake),
     weightChange: slope * DAYS,
+    proposal: propose(),
   }
+}
+
+type Ok = Extract<Expenditure, { kind: 'ok' }>
+
+const verdictText: Record<Ok['verdict'], string> = {
+  same: '設定からの計算と、ほぼ合っています。',
+  more: '設定からの計算より多く使っています。',
+  less: '設定からの計算より少なめです。',
+}
+
+/**
+ * 見積もりの下に出す文。目標を直す提案と食い違わないよう、「大丈夫」はいまの目標（直した分を含む）で決め、提案があるときは言わない。
+ * 減らす提案の前には、必ず見直すことを書く。食べる量を減らすほうには、すすめない
+ */
+export function estimateText(d: Ok): string {
+  const lower = d.proposal != null && d.proposal.to < d.proposal.from
+  let text = verdictText[d.verdict]
+  if (d.proposal && d.fit === 'high' && d.verdict !== 'less') text += 'いまの目標は、この見積もりに対して多めです。'
+  if (d.proposal && d.fit === 'low' && d.verdict !== 'more') text += 'いまの目標は、この見積もりに対して少なめです。'
+  if (lower || (d.verdict === 'less' && !d.proposal)) text += '飲み物や間食の書き忘れと、設定の「活動レベル」を見直してみましょう。'
+  if (d.proposal) return text
+  if (d.eatMore) return text + '食べた量は、1日の目標より少なめです。目標までは食べて大丈夫です。'
+  if (!d.reassure || d.verdict === 'less' || d.fit === 'high') return text
+  return text + (d.fit === 'ok' ? 'いまの目標のまま続けて大丈夫です。' : '目標より減らさなくても大丈夫です。')
 }

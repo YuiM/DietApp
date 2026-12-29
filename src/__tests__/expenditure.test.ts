@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { estimateExpenditure } from '../expenditure'
-import { tdee } from '../calc'
+import { estimateExpenditure, estimateText } from '../expenditure'
+import { bmr, idealWeight, intakeFloor, targetCalories, tdee } from '../calc'
 import { addDays } from '../storage'
 import type { MealEntry, Profile } from '../types'
 
@@ -164,4 +164,187 @@ describe('実際に使っているカロリーの見積もり（D-029 段階1）
     expect(half(75)).toMatchObject({ kind: 'need' })
     expect(estimateExpenditure({ ...person({ burn: 2000, eat: 2000 }), profile: { ...profile, age: 17 } }, TODAY)).toBeNull()
   })
+})
+
+describe('記録に合わせて目標を直す提案（D-029 段階2）', () => {
+  /** person の記録に、見積もりの4週間より前の2週間の食事を足す（始めたばかりではない人） */
+  const steady = (opt: Opt, p: Partial<Profile> = {}) => {
+    const base = person(opt)
+    const kcal = typeof opt.eat === 'number' ? opt.eat : opt.eat(0)
+    const before: MealEntry[] = Array.from({ length: 14 }, (_, i) => ({ id: `b${i}`, date: addDays(TODAY, -29 - i), type: 'dinner', name: '夜', kcal }))
+    return { ...base, meals: [...before, ...base.meals], profile: { ...profile, ...p } }
+  }
+  const proposal = (opt: Opt, p: Partial<Profile> = {}, extra = {}) => {
+    const r = estimateExpenditure({ ...steady(opt, p), ...extra }, TODAY)
+    return r?.kind === 'ok' ? r.proposal : null
+  }
+  // 活動レベル「普通」：設定からの計算 約2,489、基礎代謝 約1,606、目標 約1,975
+  const mid: Partial<Profile> = { activity: 'moderate' }
+  const target = targetCalories({ ...profile, ...mid }, 75)
+  const adjust = (kcal: number, date = '2026-11-01') => ({ kcal, date, activeEnergy: false })
+
+  it('設定より多く使っている人には、増やすほうを1回 200 kcal まで提案する', () => {
+    const p = proposal({ burn: 2900, eat: 2900 }, mid)!
+    expect(p.from).toBe(target)
+    expect(p.to - p.from).toBe(200)
+    expect(p.adjust).toEqual({ kcal: 200, date: TODAY, activeEnergy: false })
+    // 幅の中なら提案しない
+    expect(proposal({ burn: 2489, eat: 2489 }, mid)).toBeNull()
+  })
+
+  it('目標が下限で止まっている人にも、下限から 200 kcal までの増やすほうを出す', () => {
+    // 女性 160cm・60kg・活動レベル低い：計算では 1,033、下限で 1,200
+    const woman: Partial<Profile> = { sex: 'female', age: 30, heightCm: 160, targetWeightKg: 52 }
+    const p = proposal({ burn: 2400, eat: 2400, start: 60 }, woman)!
+    expect(p.from).toBe(1200)
+    expect(p.to).toBeGreaterThan(1380)
+    expect(p.to).toBeLessThanOrEqual(1400)
+    // 実際の消費から減量ペースの分を引いた量を超えない
+    const small = proposal({ burn: 1800, eat: 1800, start: 60 }, woman)!
+    expect(small.to).toBeLessThanOrEqual(1800 - 514 + 10)
+  })
+
+  it('設定より少ない人には、目標どおり食べているときだけ、減らすほうを1回 100 kcal まで提案する', () => {
+    const p = proposal({ burn: 2100, eat: target }, mid)!
+    expect(p.to - p.from).toBe(-100)
+    // 目標より多く食べている：減らす前に、いまの目標に近づけるのが先
+    expect(proposal({ burn: 2150, eat: target + 200 }, mid)).toBeNull()
+    // 目標より少なく食べている（書き忘れかもしれない）
+    expect(proposal({ burn: 1900, eat: target - 200 }, mid)).toBeNull()
+  })
+
+  it('体に無理が出そうな人には、減らすほうを提案しない', () => {
+    const less: Opt = { burn: 2100, eat: target }
+    expect(proposal(less, mid)).not.toBeNull()
+    expect(proposal(less, { ...mid, targetWeightKg: 54 })).toBeNull() // 目標体重が BMI 18.5 未満
+    expect(proposal(less, { ...mid, targetWeightKg: 80 })).toBeNull() // もう目標体重より軽い
+    expect(proposal(less, mid, { useActiveEnergy: true })).toBeNull() // ヘルスケアの二重計上
+    expect(proposal(less, { ...mid, age: 17 })).toBeNull()
+    // 活動レベル「低い」は、目標がもう下限（1,500）なので動かさない
+    expect(proposal({ burn: 1650, eat: 1500 })).toBeNull()
+  })
+
+  it('始めて6週間たつまで・長く休んで再開した人には提案しない', () => {
+    const p = { ...person({ burn: 2900, eat: 2900 }), profile: { ...profile, ...mid } }
+    expect(ok(estimateExpenditure(p, TODAY)).proposal).toBeNull()
+    const old: MealEntry[] = Array.from({ length: 30 }, (_, i) => ({ id: `o${i}`, date: addDays(TODAY, -100 - i), type: 'dinner', name: '夜', kcal: 2000 }))
+    expect(ok(estimateExpenditure({ ...p, meals: [...old, ...p.meals] }, TODAY)).proposal).toBeNull()
+  })
+
+  it('一度直したら4週間は次を出さず、合計は +400 まで。減らした目標を増やすほうへ戻すときは待たない', () => {
+    const more: Opt = { burn: 3300, eat: 3300 }
+    expect(proposal(more, { ...mid, targetAdjust: adjust(200, addDays(TODAY, -27)) })).toBeNull()
+    expect(proposal(more, { ...mid, targetAdjust: adjust(200, addDays(TODAY, -28)) })!.adjust.kcal).toBe(400)
+    expect(proposal(more, { ...mid, targetAdjust: adjust(400) })).toBeNull()
+    expect(proposal(more, { ...mid, targetAdjust: adjust(-100, addDays(TODAY, -3)) })!.adjust.kcal).toBe(100)
+    const less: Opt = { burn: 1900, eat: target - 100 }
+    expect(proposal(less, { ...mid, targetAdjust: adjust(-100, addDays(TODAY, -3)) })).toBeNull()
+    expect(proposal(less, { ...mid, targetAdjust: adjust(-100) })!.adjust.kcal).toBe(-200)
+    expect(proposal({ burn: 1850, eat: target - 200 }, { ...mid, targetAdjust: adjust(-200) })).toBeNull()
+  })
+
+  it('直した目標が見積もりとずれているとき、文と提案が食い違わない（確認役の指摘）', () => {
+    const run = (off: number, kcal: number, date = '2026-11-01') => {
+      const p = { ...mid, targetAdjust: adjust(kcal, date) }
+      const r = ok(estimateExpenditure(steady({ burn: formula * (1.55 / 1.2) + off, eat: targetCalories({ ...profile, ...p }, 75) }, p), TODAY))
+      return { ...r, text: estimateText(r) }
+    }
+    const review = '書き忘れと、設定の「活動レベル」を見直してみましょう'
+    // 増やしたあと、消費は設定どおり・少しだけ多い人：減らす前に見直すことを書き、「大丈夫」とは言わない
+    for (const [off, kcal, verdict] of [[0, 200, 'same'], [200, 400, 'more']] as const) {
+      const r = run(off, kcal)
+      expect(r).toMatchObject({ verdict, fit: 'high' })
+      expect(r.proposal!.to).toBeLessThan(r.proposal!.from)
+      expect(r.text).toContain(review)
+      expect(r.text).toContain('多めです')
+      expect(r.text).not.toContain('大丈夫')
+      // 次の提案を待っている間も「このまま」とは言わない
+      const waiting = run(off, kcal, addDays(TODAY, -3))
+      expect(waiting.proposal).toBeNull()
+      expect(waiting.text).not.toContain('大丈夫')
+    }
+    // 減らしたあと、消費は設定どおりの人：増やす提案だけを出す
+    const up = run(0, -200)
+    expect(up).toMatchObject({ verdict: 'same', fit: 'low' })
+    expect(up.proposal!.to).toBeGreaterThan(up.proposal!.from)
+    expect(up.text).toBe('設定からの計算と、ほぼ合っています。いまの目標は、この見積もりに対して少なめです。')
+    // 直した目標が見積もりに合っていれば、提案なしで「このまま」
+    expect(run(300, 300)).toMatchObject({ fit: 'ok', proposal: null, text: '設定からの計算より多く使っています。いまの目標のまま続けて大丈夫です。' })
+  })
+
+  it('直した分がある人の総当たりで、提案と「大丈夫」が同時に出ず、減らす提案には必ず見直しの文が付く', () => {
+    const seen = new Set<string>()
+    for (const start of [60, 66, 75, 90])
+      for (const kcal of [-200, -100, 0, 100, 200, 400])
+        for (const date of ['2026-11-01', addDays(TODAY, -3)])
+          for (const off of [-400, -200, -100, 0, 100, 200, 400])
+            for (const eatOff of [-300, 0, 300]) {
+              const p: Profile = { ...profile, ...mid, targetAdjust: adjust(kcal, date) }
+              const r = estimateExpenditure(steady({ burn: tdee(p, start) + off, eat: targetCalories(p, start) + eatOff, start }, p), TODAY)
+              if (r?.kind !== 'ok') continue
+              const text = estimateText(r)
+              const why = JSON.stringify({ start, kcal, date, off, eatOff, text, proposal: r.proposal })
+              const dir = !r.proposal ? 'none' : r.proposal.to < r.proposal.from ? 'down' : 'up'
+              seen.add(`${dir}:${r.verdict}`)
+              if (dir !== 'none') expect(text, why).not.toContain('大丈夫')
+              if (dir === 'down') expect(text, why).toContain('見直してみましょう')
+              if (dir === 'up') expect(text, why).not.toContain('見直してみましょう')
+              if (r.fit === 'high') expect(text, why).not.toMatch(/このまま|目標のまま|減らさなくても/)
+            }
+    expect([...seen].sort()).toEqual(['down:less', 'down:more', 'down:same', 'none:less', 'none:more', 'none:same', 'up:more', 'up:same'])
+  }, 20000)
+
+  it('目標を増やした軽い人が、食べる量が足りずに痩せているときは「目標までは食べて大丈夫」を残す（確認役の再確認の指摘）', () => {
+    for (const [weeklyLossKg, lostKg] of [[0.25, 1.8], [0, 1]]) {
+      const p: Partial<Profile> = { sex: 'female', age: 30, heightCm: 160, targetWeightKg: 48, activity: 'moderate', weeklyLossKg, targetAdjust: adjust(400, '2026-11-20') }
+      const eat = targetCalories({ ...profile, ...p }, 46) - 400
+      const r = ok(estimateExpenditure(steady({ burn: eat + (lostKg * 7200) / 28, eat, start: 46 + lostKg }, p), TODAY))
+      expect(r).toMatchObject({ verdict: 'more', fit: 'high', underTarget: true, eatMore: true, proposal: null })
+      expect(estimateText(r)).toContain('目標までは食べて大丈夫です')
+    }
+  })
+
+  it('標準体重より軽くなって減らした分が使われていない人にも、増やすほうを出す', () => {
+    const p: Partial<Profile> = { ...mid, targetWeightKg: 60, targetAdjust: adjust(-200) }
+    const f = tdee({ ...profile, ...p }, 62)
+    const r = proposal({ burn: f + 400, eat: f + 400, start: 62 }, p)!
+    expect(r.to - r.from).toBe(200)
+  })
+
+  it('いろいろな体格・量の総当たりで、下限・基礎代謝・1回の量を守り、軽い人には減らすほうを出さない', () => {
+    let up = 0
+    let down = 0
+    for (const sex of ['male', 'female'] as const)
+      for (const age of [18, 65])
+        for (const heightCm of [152, 178])
+          for (const bmiNow of [17, 20, 22.5, 26, 32])
+            for (const activity of ['low', 'moderate', 'high'] as const)
+              for (const weeklyLossKg of [0, 0.5, 1])
+                for (const off of [-600, -350, -200, 0, 200, 350, 600])
+                  for (const eatOff of [-300, 0, 300])
+                    for (const useActiveEnergy of [false, true]) {
+                      const kg = (bmiNow * heightCm * heightCm) / 10000
+                      const p: Profile = { sex, age, heightCm, activity, weeklyLossKg, targetWeightKg: (21 * heightCm * heightCm) / 10000 }
+                      const t = targetCalories(p, kg)
+                      const input = { ...steady({ burn: tdee(p, kg) + off, eat: t + eatOff, start: kg }), profile: p, useActiveEnergy }
+                      const r = estimateExpenditure(input, TODAY)
+                      if (r?.kind !== 'ok' || !r.proposal) continue
+                      const { from, to } = r.proposal
+                      const last = input.weights.at(-1)!.weightKg
+                      const why = JSON.stringify({ p, kg, off, eatOff, from, to })
+                      expect(to, why).toBeGreaterThanOrEqual(intakeFloor(p))
+                      expect(Math.sign(to - from), why).toBe(Math.sign(off))
+                      if (to > from) {
+                        up++
+                        expect(to - from, why).toBeLessThanOrEqual(200)
+                      } else {
+                        down++
+                        expect(from - to, why).toBeLessThanOrEqual(100)
+                        expect(to, why).toBeGreaterThanOrEqual(bmr(p, last))
+                        expect(last, why).toBeGreaterThanOrEqual(idealWeight(heightCm))
+                      }
+                    }
+    expect(up).toBeGreaterThan(100)
+    expect(down).toBeGreaterThan(50)
+  }, 20000)
 })

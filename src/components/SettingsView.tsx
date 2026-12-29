@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import type { Activity, Profile, Sex } from '../types'
 import { activityLabel, bmi, bmiLabel, bmr, idealWeight, targetCalories, tdee } from '../calc'
+import { formatDate } from '../storage'
 
 interface Props {
   profile: Profile | null
   currentWeight: number | null
   onSave: (p: Profile) => void
+  /** 記録に合わせて直した目標を、設定からの計算に戻す（D-029 段階2） */
+  onResetTarget: () => void
 }
 
-export default function SettingsView({ profile, currentWeight, onSave }: Props) {
+export default function SettingsView({ profile, currentWeight, onSave, onResetTarget }: Props) {
   const [sex, setSex] = useState<Sex>(profile?.sex ?? 'female')
   const [age, setAge] = useState(String(profile?.age ?? ''))
   const [height, setHeight] = useState(String(profile?.heightCm ?? ''))
@@ -16,6 +19,10 @@ export default function SettingsView({ profile, currentWeight, onSave }: Props) 
   const [activity, setActivity] = useState<Activity>(profile?.activity ?? 'low')
   const [weekly, setWeekly] = useState(String(profile?.weeklyLossKg ?? 0.5))
   const [saved, setSaved] = useState(false)
+
+  // 活動レベル・性別・身長を直したら、ずれの元が変わるので、記録に合わせて直した分は外す
+  const targetAdjust =
+    profile && profile.sex === sex && profile.heightCm === Number(height) && profile.activity === activity ? profile.targetAdjust : undefined
 
   const draft: Profile | null =
     Number(age) > 0 && Number(height) > 0 && Number(target) > 0
@@ -26,8 +33,15 @@ export default function SettingsView({ profile, currentWeight, onSave }: Props) 
           targetWeightKg: Number(target),
           activity,
           weeklyLossKg: Number(weekly),
+          ...(targetAdjust && { targetAdjust }),
         }
       : null
+
+  /** 記録に合わせて直した分で、いま実際に変わっている量 */
+  const adjusted =
+    draft && currentWeight !== null
+      ? targetCalories(draft, currentWeight) - targetCalories({ ...draft, targetAdjust: undefined }, currentWeight)
+      : 0
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -101,6 +115,17 @@ export default function SettingsView({ profile, currentWeight, onSave }: Props) 
             <li><span className="grow">消費カロリー (推定)</span>{Math.round(tdee(draft, currentWeight)).toLocaleString()} kcal</li>
             <li><span className="grow">目標摂取カロリー</span><strong>{targetCalories(draft, currentWeight).toLocaleString()} kcal</strong></li>
           </ul>
+          {!!targetAdjust?.kcal && (
+            <div data-testid="settings-adjust">
+              <p className="hint">
+                目標は、記録に合わせて{adjusted ? `1日 ${adjusted > 0 ? '+' : '−'}${Math.abs(adjusted)} kcal 変えています` : '変えていますが、いまの体重では使っていません'}（{formatDate(targetAdjust.date)} に変更）。
+              </p>
+              <button className="link burn-reset" type="button" onClick={onResetTarget}>目標を設定からの計算に戻す</button>
+            </div>
+          )}
+          {!!profile?.targetAdjust?.kcal && !targetAdjust && (
+            <p className="hint">この内容で保存すると、記録に合わせて変えた目標は、設定からの計算に戻ります。</p>
+          )}
           <p className="hint">基礎代謝はMifflin-St Jeor式で計算しています。目安としてご利用ください。</p>
         </section>
       )}

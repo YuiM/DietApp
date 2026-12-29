@@ -62,7 +62,7 @@ const SKIP = '(?:何も|なにも|まだ)?(?:[食た]べて(?:い)?(?:ない|ま
 const RE_SKIP = new RegExp(`^${SKIP}(?:です|でした|に)?$`)
 const RE_SKIP_HEAD = new RegExp(`^${SKIP}`)
 
-const RE_KCAL_ONLY = /^(?:約|およそ|だいたい)?[\d.,]+\s*(?:kcal|キロカロリー|カロリー)$/i
+const RE_KCAL_ONLY = /^(?:約|およそ|だいたい)?[\d.,]+\s*(?:kcal|キロカロリー|カロリー)(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$/i
 
 const spokenTerms = [...new Set(foods.flatMap((f) => f.terms))]
 /** 「昼にぎり寿司」「夜はんばーぐ」：「に」「は」が料理の名前の始まり */
@@ -213,7 +213,7 @@ export function parseSpokenDay(input: string, meals: MealEntry[]): SpokenDay {
     if (RE_SKIP.test(body)) return // 「朝は食べてない」
     // 「朝、昼はパン」：朝の分が分からない。黙って捨てず、確かめてもらう（文の最後は、まだ入力の途中）
     // 「朝は500kcal」：料理名がなければ、食事の名前で記録する
-    if (body || next) put(m.meal, RE_KCAL_ONLY.test(body) ? LABEL[m.meal] + body : body || LABEL[m.meal])
+    if (body || next) put(m.meal, RE_KCAL_ONLY.test(body) ? LABEL[m.meal] + body.replace(/(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$/, '') : body || LABEL[m.meal])
   })
 
   const askRice = new Set(marks.filter((m) => m.maybeRice).map((m) => m.meal))

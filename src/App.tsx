@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { today, useLocalStorage } from './storage'
-import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, QuickPrefs, ReminderSettings, SavedProduct, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, HealthSettings, MealEntry, MealPreset, Profile, QuickPrefs, ReminderSettings, SavedProduct, TargetAdjust, WeightEntry } from './types'
 import { emptyPrefs } from './quickLog'
 import { HEALTH_AUTH_VERSION, requestHealthAccess, saveWeightToHealth, syncHealth } from './health'
 import type { BackupData } from './backup'
@@ -54,6 +54,14 @@ export default function App() {
   const [mealDate, setMealDate] = useState<string | undefined>(undefined)
   useEffect(() => { window.scrollTo(0, 0) }, [tab])
   useBackToBase(tab, profile ? 'home' : 'settings', isTab, setTab)
+  const useActiveEnergy = health.enabled && health.useActiveEnergy
+  const adjustTarget = useCallback(
+    (a: TargetAdjust | undefined) => setProfile((p) => p && { ...p, targetAdjust: a }),
+    [setProfile],
+  )
+  // 消費カロリーの数え方（ヘルスケアの値を使うか）を切り替えたら、前の数え方で直した目標は外す（D-029 段階2）
+  const staleAdjust = profile?.targetAdjust != null && profile.targetAdjust.activeEnergy !== useActiveEnergy
+  useEffect(() => { if (staleAdjust) adjustTarget(undefined) }, [staleAdjust, adjustTarget])
   const [syncing, setSyncing] = useState(false)
   const [healthMessage, setHealthMessage] = useState<string | null>(null)
 
@@ -166,7 +174,8 @@ export default function App() {
         meals={meals}
         exercises={exercises}
         activity={activity}
-        useActiveEnergy={health.enabled && health.useActiveEnergy}
+        useActiveEnergy={useActiveEnergy}
+        onAdjustTarget={adjustTarget}
         setMeals={setMeals}
         presets={presets}
         setExercises={setExercises}
@@ -211,6 +220,7 @@ export default function App() {
         <SettingsView
           profile={profile}
           currentWeight={currentWeight}
+          onResetTarget={() => adjustTarget(undefined)}
           onSave={(p) => {
             const first = !profile
             setProfile(p)
