@@ -173,8 +173,10 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
   const now = saved < 0 && latest < idealWeight(profile.heightCm) ? 0 : saved
   const current = formula + now
   const fit = current > high ? 'high' : current < low ? 'low' : 'ok'
-  // 目標のほうが多すぎるかもしれない人には、減り方が速いか、下限より少ないときだけ伝える
-  const eatMore = underTarget && (fit !== 'high' || tooFast || avgIntake < intakeFloor(profile))
+  // 目標のほうが多すぎるかもしれない人には、減り方が速いか、下限より少ないときだけ伝える。
+  // 標準体重より軽い人には、目標を増やしていても伝える（食べる量が足りずに痩せているかもしれない）
+  const thin = latest < idealWeight(profile.heightCm) && verdict !== 'less'
+  const eatMore = underTarget && (fit !== 'high' || thin || tooFast || avgIntake < intakeFloor(profile))
   const reassure = !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
 
   const lead = new Set(input.meals.filter((m) => m.date < start && m.date >= addDays(start, -LEAD_DAYS)).map((m) => m.date))

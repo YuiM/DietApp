@@ -294,6 +294,16 @@ describe('記録に合わせて目標を直す提案（D-029 段階2）', () => 
     expect([...seen].sort()).toEqual(['down:less', 'down:more', 'down:same', 'none:less', 'none:more', 'none:same', 'up:more', 'up:same'])
   }, 20000)
 
+  it('目標を増やした軽い人が、食べる量が足りずに痩せているときは「目標までは食べて大丈夫」を残す（確認役の再確認の指摘）', () => {
+    for (const [weeklyLossKg, lostKg] of [[0.25, 1.8], [0, 1]]) {
+      const p: Partial<Profile> = { sex: 'female', age: 30, heightCm: 160, targetWeightKg: 48, activity: 'moderate', weeklyLossKg, targetAdjust: adjust(400, '2026-11-20') }
+      const eat = targetCalories({ ...profile, ...p }, 46) - 400
+      const r = ok(estimateExpenditure(steady({ burn: eat + (lostKg * 7200) / 28, eat, start: 46 + lostKg }, p), TODAY))
+      expect(r).toMatchObject({ verdict: 'more', fit: 'high', underTarget: true, eatMore: true, proposal: null })
+      expect(estimateText(r)).toContain('目標までは食べて大丈夫です')
+    }
+  })
+
   it('標準体重より軽くなって減らした分が使われていない人にも、増やすほうを出す', () => {
     const p: Partial<Profile> = { ...mid, targetWeightKg: 60, targetAdjust: adjust(-200) }
     const f = tdee({ ...profile, ...p }, 62)
