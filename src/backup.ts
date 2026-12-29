@@ -1,5 +1,6 @@
-import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, MealType, Profile, QuickPrefs, SavedProduct, WeightEntry } from './types'
+import type { DailyActivity, ExerciseEntry, MealEntry, MealPreset, MealType, Profile, QuickPrefs, SavedProduct, TargetAdjust, WeightEntry } from './types'
 import { today } from './storage'
+import { ADJUST_MAX, ADJUST_MIN } from './calc'
 import { normalizeRestDays } from './review'
 
 export interface BackupData {
@@ -90,7 +91,16 @@ function parseProfile(o: unknown): Profile | null {
     activity: oneOf(o.activity, ['low', 'moderate', 'high'] as const),
     weeklyLossKg: numIn(o.weeklyLossKg, 0, 5),
   }
-  return Object.values(p).every((v) => v !== undefined) ? (p as Profile) : null
+  if (!Object.values(p).every((v) => v !== undefined)) return null
+  const targetAdjust = parseTargetAdjust(o.targetAdjust)
+  return targetAdjust ? { ...(p as Profile), targetAdjust } : (p as Profile)
+}
+
+/** 目標を記録に合わせて直した分（D-029 段階2）。範囲の外・形の違うものは捨てて、設定からの計算に戻す */
+function parseTargetAdjust(o: unknown): TargetAdjust | undefined {
+  if (!isObj(o) || !isDate(o.date) || typeof o.activeEnergy !== 'boolean') return undefined
+  const kcal = numIn(o.kcal, ADJUST_MIN, ADJUST_MAX)
+  return kcal ? { kcal, date: o.date, activeEnergy: o.activeEnergy } : undefined
 }
 
 function parseWeight(o: Obj): WeightEntry | null {

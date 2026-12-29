@@ -1,5 +1,8 @@
-import type { Expenditure } from '../expenditure'
+import { useEffect, useState } from 'react'
+import type { Expenditure, TargetProposal } from '../expenditure'
 import { MIN_MEAL_DAYS, MIN_WEIGHTS } from '../expenditure'
+import type { TargetAdjust } from '../types'
+import { formatDate } from '../storage'
 
 const fmt = (n: number) => Math.round(n).toLocaleString('ja-JP')
 
@@ -27,8 +30,19 @@ const left = ({ mealDays, weights }: { mealDays: number; weights: number }) =>
     .filter(Boolean)
     .join('と、')
 
-/** 振り返りカードの「1日に使っているカロリー」（D-029 段階1）。見せるだけで、目標は変えない */
-export default function ExpenditureCard({ data }: { data: Expenditure }) {
+/** 目標を記録に合わせて直す操作（D-029 段階2） */
+export interface TargetControl {
+  /** いまの目標と、直していない（設定からの計算の）目標 */
+  target: number
+  base: number
+  adjust?: TargetAdjust
+  /** 減らさずに体重を保つ設定か */
+  keepWeight: boolean
+  onAdjust: (a: TargetAdjust | undefined) => void
+}
+
+/** 振り返りカードの「1日に使っているカロリー」（D-029）。目標は、本人がボタンを押したときだけ変わる */
+export default function ExpenditureCard({ data, control }: { data: Expenditure; control: TargetControl }) {
   return (
     <div className="burn" data-testid="expenditure">
       <h3>1日に使っているカロリー</h3>
@@ -46,7 +60,65 @@ export default function ExpenditureCard({ data }: { data: Expenditure }) {
         <p className="hint">記録した食事の量と体重の動きが合わず、見積もれません。食事の書き忘れや、体重の入力まちがいがないか見てみましょう。</p>
       )}
       {data.kind === 'ok' && <Estimate data={data} />}
+      <TargetAdjuster proposal={data.kind === 'ok' ? data.proposal : null} control={control} />
+      {data.kind === 'ok' && <HowTo data={data} />}
     </div>
+  )
+}
+
+function TargetAdjuster({ proposal, control: c }: { proposal: TargetProposal | null; control: TargetControl }) {
+  // 減らす提案は、書き忘れと活動レベルを確かめたと答えてから見せる
+  const [checked, setChecked] = useState(false)
+  // 押した直後は、同じ場所に出たボタンが二度押しで反応しないようにする
+  const [locked, setLocked] = useState(false)
+  useEffect(() => {
+    if (!locked) return
+    const t = setTimeout(() => setLocked(false), 800)
+    return () => clearTimeout(t)
+  }, [locked])
+  const change = (a: TargetAdjust | undefined) => {
+    if (locked) return
+    setLocked(true)
+    setChecked(false)
+    c.onAdjust(a)
+  }
+  const diff = c.target - c.base
+  const lower = proposal != null && proposal.to < proposal.from
+
+  return (
+    <>
+      <div role="status">
+        {c.adjust && (
+          <p className="burn-text" data-testid="target-adjusted">
+            {diff
+              ? `目標は、記録に合わせて ${fmt(c.target)} kcal にしています（設定からの計算は ${fmt(c.base)} kcal。${formatDate(c.adjust.date)} に変更）。`
+              : `記録に合わせた目標の変更は、いまの体重では使っていません。目標は設定からの計算の ${fmt(c.base)} kcal です。`}
+          </p>
+        )}
+      </div>
+      {proposal &&
+        (lower && !checked ? (
+          <button className="full" disabled={locked} onClick={() => { setLocked(true); setChecked(true) }}>
+            どちらも見直しました
+          </button>
+        ) : (
+          <div data-testid="target-proposal">
+            <p className="burn-text">
+              {lower
+                ? `目標を1日 ${fmt(proposal.from - proposal.to)} kcal 減らすと、${c.keepWeight ? '体重を保つ' : '設定した減量ペースに近づく'}見込みです。食べる量を減らすのがつらいときは、目標はそのままで、体を動かす時間を足しても大丈夫です。`
+                : `目標を1日 ${fmt(proposal.to - proposal.from)} kcal 増やしても、${c.keepWeight ? '体重を保てる' : '設定した減量ペースを保てる'}見込みです。`}
+            </p>
+            <button className={lower ? 'full' : 'primary full'} disabled={locked} onClick={() => change(proposal.adjust)}>
+              目標を {fmt(proposal.from)} → {fmt(proposal.to)} kcal にする
+            </button>
+          </div>
+        ))}
+      {c.adjust && (
+        <button className="link burn-reset" disabled={locked} onClick={() => change(undefined)}>
+          目標を設定からの計算に戻す
+        </button>
+      )}
+    </>
   )
 }
 
@@ -56,9 +128,6 @@ function Estimate({ data: d }: { data: Ok }) {
   const from = Math.min(d.low, d.formula) - pad
   const size = Math.max(d.high, d.formula) + pad - from
   const pos = (v: number) => `${((v - from) / size) * 100}%`
-  const perDay = Math.abs(d.weightChange / 28) * 7200
-  const flat = Math.abs(d.weightChange) < 0.05
-  const lost = d.weightChange < 0
   return (
     <>
       <p className="burn-range">
@@ -73,17 +142,25 @@ function Estimate({ data: d }: { data: Ok }) {
         設定からの計算 {fmt(d.formula)} kcal
       </p>
       <p className="burn-text">{verdictText[d.verdict]}{advice(d)}</p>
-      <details>
-        <summary>計算のしかた</summary>
-        <p className="hint">
-          この4週間に食べた量は、1日平均 {fmt(d.avgIntake)} kcal（2食以上を記録した {d.mealDays}日分）。
-          {flat
-            ? '体重はほぼ変わっていないので、使った量も同じくらいです。'
-            : `体重は4週間で約 ${Math.abs(d.weightChange).toFixed(1)} kg ${lost ? '減った' : '増えた'}ので、1日 ${fmt(perDay)} kcal を${lost ? '足して' : '引いて'}います（1kg＝7,200 kcal）。`}
-          体重は水分でも動くため、幅をつけています。書き忘れがあると、実際より少なく出ます。
-        </p>
-        <p className="hint">「設定からの計算」は、年齢・身長・体重・活動レベルに、記録した運動を足したものです。この見積もりで目標カロリーが変わることはありません。</p>
-      </details>
     </>
+  )
+}
+
+function HowTo({ data: d }: { data: Ok }) {
+  const perDay = Math.abs(d.weightChange / 28) * 7200
+  const flat = Math.abs(d.weightChange) < 0.05
+  const lost = d.weightChange < 0
+  return (
+    <details>
+      <summary>計算のしかた</summary>
+      <p className="hint">
+        この4週間に食べた量は、1日平均 {fmt(d.avgIntake)} kcal（2食以上を記録した {d.mealDays}日分）。
+        {flat
+          ? '体重はほぼ変わっていないので、使った量も同じくらいです。'
+          : `体重は4週間で約 ${Math.abs(d.weightChange).toFixed(1)} kg ${lost ? '減った' : '増えた'}ので、1日 ${fmt(perDay)} kcal を${lost ? '足して' : '引いて'}います（1kg＝7,200 kcal）。`}
+        体重は水分でも動くため、幅をつけています。書き忘れがあると、実際より少なく出ます。
+      </p>
+      <p className="hint">「設定からの計算」は、年齢・身長・体重・活動レベルに、記録した運動を足したものです。見積もりだけで目標カロリーが変わることはありません。</p>
+    </details>
   )
 }

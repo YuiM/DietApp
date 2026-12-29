@@ -1202,9 +1202,70 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
     await expect(card.locator('.burn-range')).toHaveCount(0)
   })
 
+  /** 6週間記録した人の設定を変えて、見積もりのカードを出し直す */
+  async function withProfile(page: Page, over: Record<string, unknown>, kcal: number) {
+    const card = await fill(page, 42, kcal)
+    await page.evaluate((o) => {
+      localStorage.setItem('diet.profile', JSON.stringify({ ...JSON.parse(localStorage.getItem('diet.profile')!), ...o }))
+    }, over)
+    await page.reload()
+    return card
+  }
+  const targetStat = (page: Page) => page.locator('.stats').first()
+
+  test('設定より多く使っている人は、1タップで目標を増やせて、元に戻せる（段階2）', async ({ page }) => {
+    const card = await withProfile(page, { weeklyLossKg: 0.25 }, 2400)
+    await expect(targetStat(page)).toContainText('目標1,693')
+    await card.getByRole('button', { name: '目標を 1,693 → 1,893 kcal にする' }).click()
+    await expect(targetStat(page)).toContainText('目標1,893')
+    await expect(card).toContainText('記録に合わせて 1,893 kcal にしています（設定からの計算は 1,693 kcal。12/28 に変更）')
+    await expect(card.getByRole('button', { name: /→/ })).toHaveCount(0)
+    await page.reload()
+    await expect(targetStat(page)).toContainText('目標1,893')
+
+    // 設定にも出る。活動レベルを変えようとすると、外れることを先に知らせる
+    await tab(page, '設定').click()
+    const adjust = page.getByTestId('settings-adjust')
+    await expect(adjust).toContainText('1日 +200 kcal 変えています（12/28 に変更）')
+    await page.getByLabel('活動レベル').selectOption('moderate')
+    await expect(page.getByText('この内容で保存すると、記録に合わせて変えた目標は、設定からの計算に戻ります')).toBeVisible()
+    await page.getByLabel('活動レベル').selectOption('low')
+    // ほかの項目だけの保存では外れない
+    await page.getByRole('button', { name: '保存する' }).click()
+    await tab(page, 'ホーム').click()
+    await expect(targetStat(page)).toContainText('目標1,893')
+
+    await card.getByRole('button', { name: '目標を設定からの計算に戻す' }).click()
+    await expect(targetStat(page)).toContainText('目標1,693')
+    await expect(card.getByTestId('target-adjusted')).toHaveCount(0)
+  })
+
+  test('減らす提案は、書き忘れと活動レベルを確かめてから出す。二度押しでは変わらない（段階2）', async ({ page }) => {
+    const card = await withProfile(page, { activity: 'moderate' }, 2000)
+    await expect(targetStat(page)).toContainText('目標2,004')
+    await expect(card.getByRole('button', { name: /→/ })).toHaveCount(0)
+    await card.getByRole('button', { name: 'どちらも見直しました' }).dblclick()
+    await expect(targetStat(page)).toContainText('目標2,004')
+    await expect(card).toContainText('食べる量を減らすのがつらいときは、目標はそのままで')
+    await card.getByRole('button', { name: '目標を 2,004 → 1,904 kcal にする' }).click()
+    await expect(targetStat(page)).toContainText('目標1,904')
+  })
+
+  test('活動レベルを直して保存すると、記録に合わせた変更は外れる（段階2）', async ({ page }) => {
+    await withProfile(page, { weeklyLossKg: 0.25, targetAdjust: { kcal: 200, date: '2026-12-01', activeEnergy: false } }, 2000)
+    await expect(targetStat(page)).toContainText('目標1,893')
+    await tab(page, '設定').click()
+    await page.getByLabel('活動レベル').selectOption('moderate')
+    await page.getByRole('button', { name: '保存する' }).click()
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('diet.profile')!))
+    expect(saved).toMatchObject({ activity: 'moderate' })
+    expect(saved.targetAdjust).toBeUndefined()
+  })
+
   test('文字が200%でも横にはみ出さない', async ({ page }) => {
-    const card = await fill(page, 28)
+    const card = await withProfile(page, { weeklyLossKg: 0.25 }, 2400)
     await card.getByText('計算のしかた').click()
+    await expect(card.getByTestId('target-proposal')).toBeVisible()
     await page.evaluate(() => {
       const css = new CSSStyleSheet()
       css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')

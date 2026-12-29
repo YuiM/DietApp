@@ -217,6 +217,8 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .burn-text { margin: 6px 0 0; font-size: 0.9rem; line-height: 1.55; }
 .burn summary { min-height: 44px; display: flex; align-items: center; font-size: 0.85rem; color: var(--muted); text-decoration: underline; cursor: pointer; }
 .burn details .hint + .hint { margin-top: 6px; }
+.burn > button.full, .burn [data-testid] > button.full { min-height: 44px; line-height: 1.4; }
+button.burn-reset { min-height: 44px; padding: 0; text-align: left; font-size: 0.85rem; }
 
 /* LINE共有 */
 .line-btn { margin-top: 12px; background: #06c755; border-color: #06c755; color: #fff; font-weight: 600; }

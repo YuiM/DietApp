@@ -145,7 +145,21 @@ await run('P2 中級者', async (t) => {
   const burn = (await page.locator('.burn-range').innerText({ timeout: 3000 })).trim()
   const [low, high] = (burn.match(/[\d,]+/g) ?? []).map((n) => Number(n.replace(/,/g, '')))
   if (!(low <= 1600 && 1600 <= high)) throw new Error('使っているカロリーの見積もりが 1,600 kcal を含まない: ' + burn)
-  return `使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  // 設定より多く使っている人が、1タップで目標を直せるか（D-029 段階2）
+  await page.evaluate(() => {
+    const ymd = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+    const days = Array.from({ length: 42 }, (_, i) => i + 1)
+    localStorage.setItem('diet.meals', JSON.stringify(days.flatMap((n) => [{ id: 'cl' + n, date: ymd(n), type: 'lunch', name: '定食', kcal: 1000 }, { id: 'cd' + n, date: ymd(n), type: 'dinner', name: '焼き魚定食', kcal: 1400 }])))
+  })
+  await page.reload()
+  const fix = page.getByTestId('target-proposal').getByRole('button')
+  const fixText = (await fix.innerText({ timeout: 3000 })).trim()
+  const to = fixText.match(/→ ([\d,]+)/)?.[1]
+  t.reset()
+  await tap(fix)
+  const goal = (await page.locator('.stats').first().innerText()).replace(/\s+/g, '')
+  if (!to || !goal.includes(`目標${to}`)) throw new Error(`目標が直らない: ${fixText} / ${goal}`)
+  return `「${fixText}」${t.taps()}タップ、使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {

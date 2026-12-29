@@ -9,6 +9,17 @@ export interface Profile {
   activity: Activity
   /** 1週間あたりの減量目標 (kg) */
   weeklyLossKg: number
+  /** 記録に合わせて、本人が目標カロリーを直した分（D-029 段階2）。なければ設定からの計算のまま */
+  targetAdjust?: TargetAdjust
+}
+
+export interface TargetAdjust {
+  /** 設定からの計算に足す分 (kcal/日)。減らすときはマイナス */
+  kcal: number
+  /** 直した日 (YYYY-MM-DD) */
+  date: string
+  /** 直したときに、消費カロリーにヘルスケアの値を使っていたか（切り替えたら前提が変わるので外す） */
+  activeEnergy: boolean
 }
 
 export interface WeightEntry {

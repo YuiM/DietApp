@@ -39,10 +39,24 @@ export function tdee(p: Profile, weightKg: number): number {
 /** これより下の目標は出さない摂取カロリー (kcal/日) */
 export const intakeFloor = (p: Profile) => (p.sex === 'male' ? 1500 : 1200)
 
-/** 脂肪1kg ≈ 7,200kcal として1日の目標摂取カロリーを計算 */
+/** 目標を記録に合わせて直せる範囲 (kcal/日)。減らすほうは狭くする（D-029 段階2） */
+export const ADJUST_MIN = -200
+export const ADJUST_MAX = 400
+
+/**
+ * 脂肪1kg ≈ 7,200kcal として1日の目標摂取カロリーを計算。本人が記録に合わせて直した分（targetAdjust）があれば足す。
+ * 減らす調整は、いまの体重で毎回たしかめる：標準体重より軽くなったら使わず、基礎代謝と下限より下にはしない。
+ * 18歳未満には、増やすほうも減らすほうも使わない
+ */
 export function targetCalories(p: Profile, weightKg: number): number {
   const deficit = (p.weeklyLossKg * 7200) / 7
-  return Math.max(intakeFloor(p), Math.round(tdee(p, weightKg) - deficit))
+  const raw = tdee(p, weightKg) - deficit
+  const base = Math.max(intakeFloor(p), Math.round(raw))
+  const adjust = Math.min(ADJUST_MAX, Math.max(ADJUST_MIN, p.targetAdjust?.kcal ?? 0))
+  if (!adjust || p.age < 18) return base
+  if (adjust > 0) return Math.max(intakeFloor(p), Math.round(raw + adjust))
+  if (weightKg < idealWeight(p.heightCm)) return base
+  return Math.min(base, Math.max(Math.round(raw + adjust), intakeFloor(p), Math.ceil(bmr(p, weightKg))))
 }
 
 /** 標準体重 (BMI 22) */
