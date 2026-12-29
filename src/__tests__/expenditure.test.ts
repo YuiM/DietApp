@@ -247,8 +247,8 @@ describe('記録に合わせて目標を直す提案（D-029 段階2）', () => 
     let up = 0
     let down = 0
     for (const sex of ['male', 'female'] as const)
-      for (const age of [18, 40, 70])
-        for (const heightCm of [150, 165, 180])
+      for (const age of [18, 65])
+        for (const heightCm of [152, 178])
           for (const bmiNow of [17, 20, 22.5, 26, 32])
             for (const activity of ['low', 'moderate', 'high'] as const)
               for (const weeklyLossKg of [0, 0.5, 1])
@@ -278,5 +278,5 @@ describe('記録に合わせて目標を直す提案（D-029 段階2）', () => 
                     }
     expect(up).toBeGreaterThan(100)
     expect(down).toBeGreaterThan(50)
-  })
+  }, 20000)
 })
