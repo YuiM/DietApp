@@ -17,6 +17,8 @@ const FRESH_DAYS = 28
 const RECENT = 3
 /** 「保てている」とみなす幅。成人の体重維持の定義は 3% 未満の変化（Stevens 2006、https://www.nature.com/articles/0803175 ） */
 const KEEP_RANGE = 0.03
+/** 記録がまばらだと、平均に何週間も前の軽い日が入る。いちばん新しい体重も、線からこの割合の中にいるときだけ「届いた」とみなす */
+const NOW_RANGE = 0.01
 
 export interface GoalOffer {
   /**
@@ -45,15 +47,16 @@ export function goalOffer(p: Profile, weights: WeightEntry[], date = today()): G
   // 計算の誤差で、ちょうど目標の人が外れないようにする
   const kg = Math.round(mean(recent) * 100) / 100
   const under = (v: number) => v <= p.targetWeightKg
+  const latest = days[0].kg
+  const near = latest <= p.targetWeightKg * (1 + NOW_RANGE)
 
-  const kind = isThin(p, kg)
+  const kind = isThin(p, kg) && isThin(p, latest / (1 + NOW_RANGE))
     ? 'thin'
     : days.every((x) => under(x.kg))
       ? 'already'
-      : recent.length >= RECENT ? (under(kg) ? 'reached' : null) : recent.length === 2 && recent.every(under) ? 'reached' : null
+      : recent.length >= RECENT ? (under(kg) && near ? 'reached' : null) : recent.length === 2 && recent.every(under) ? 'reached' : null
   if (!kind) return null
 
-  const latest = days[0].kg
   const from = targetCalories(p, latest)
   const to = targetCalories({ ...p, weeklyLossKg: 0 }, latest)
   // 下限で止まっていて、切り替えても目標が変わらない

@@ -35,6 +35,15 @@ describe('目標体重に届いたあと（D-041）', () => {
     expect(goalOffer(p, [], TODAY)).toBeNull()
   })
 
+  it('記録がまばらで、いまは目標より重い人には出さない（確認役の指摘4）', () => {
+    const at = (...list: [number, number][]) => list.map(([d, weightKg], i) => ({ id: `s${i}`, date: addDays(TODAY, -d), weightKg }))
+    const woman: Profile = { sex: 'female', age: 30, heightCm: 160, targetWeightKg: 50, activity: 'moderate', weeklyLossKg: 0.5 }
+    expect(goalOffer(woman, at([0, 51.5], [13, 49], [26, 49], [60, 60]), TODAY)).toBeNull()
+    expect(goalOffer(woman, at([0, 50.4], [1, 49.7], [2, 49.8], [60, 60]), TODAY)?.kind).toBe('reached') // 日々の上下
+    // 低体重の案内も、いまの体重が線から離れていたら出さない（BMI 18.5＝47.4 kg）
+    expect(goalOffer({ ...woman, targetWeightKg: 45 }, at([0, 49], [13, 46], [26, 46], [60, 60]), TODAY)).toBeNull()
+  })
+
   it('もう保つ設定・切り替えても目標が変わらない人には出さない', () => {
     expect(kind([67, 67, 67, 70], { weeklyLossKg: 0 })).toBeNull()
     const small: Profile = { sex: 'female', age: 80, heightCm: 145, targetWeightKg: 45, activity: 'low', weeklyLossKg: 0.25 }
