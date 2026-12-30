@@ -342,7 +342,7 @@ function markTotals(text: string, history: History): string {
       if (i < parts.length - 1) {
         t = t.trimEnd()
         const key = normalize(t)
-        if (/[でのがはをもと]$/.test(t) && !/もの$/.test(t) && !names.some((n) => /[でのがはをもと]$/.test(n) && key.endsWith(n))) t = t.slice(0, -1)
+        if (/[でのがはをもと]$/.test(t) && !/(?:もの|いも|(?:^|[^い])もも)$/.test(t) && !names.some((n) => /[でのがはをもと]$/.test(n) && key.endsWith(n))) t = t.slice(0, -1)
       }
       if (i > 0) {
         t = t.trimStart()
