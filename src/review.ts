@@ -50,6 +50,8 @@ interface Input {
   target: number | null
   /** お休みの日（D-021。連続記録を切らずに越える日） */
   restDays?: string[]
+  /** 体重を保つ目標への切り替えをすすめているか（D-041。この間は、食べる量を減らす一手を出さない） */
+  switchToKeep?: boolean
 }
 
 /** その日の運動・活動の消費 (kcal) */
@@ -412,6 +414,12 @@ function rephrase(next: NextStep, prev: StepOutcome | null, input: Input, end: s
   return { ...next, reason: `先週と同じ一手です。${next.reason}` }
 }
 
+const switchStep: NextStep = {
+  kind: 'keep',
+  title: '体重を保つ目標に切り替えましょう',
+  reason: 'いまの目標は、体重を減らすための量です。ホームのいちばん上のボタンで切り替えられます',
+}
+
 export function weeklyReview(input: Input): Review {
   const end = today()
   const thisWeek = week(end, input)
@@ -421,6 +429,10 @@ export function weeklyReview(input: Input): Review {
   const prevStep = nextStep(input, lastWeek, week(addDays(end, -14), input), prevEnd)
   const prev = prevStep ? stepOutcome(input, prevStep, thisWeek, lastWeek, end) : null
   const next = nextStep(input, thisWeek, lastWeek, end)
+  if (input.switchToKeep) {
+    // できなかった「軽めに」を蒸し返さない。記録が少ない人への「まず記録」は、そのまま出す
+    return { streak: streak(input), thisWeek, lastWeek, next: next && next.kind !== 'record' ? switchStep : next, prev: prev?.done ? prev : null }
+  }
   return { streak: streak(input), thisWeek, lastWeek, next: next && rephrase(next, prev, input, end), prev }
 }
 

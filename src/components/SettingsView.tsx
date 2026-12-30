@@ -83,6 +83,9 @@ export default function SettingsView({ profile, currentWeight, onSave, onResetTa
         {Number(height) > 0 && (
           <p className="hint">標準体重 (BMI 22): {idealWeight(Number(height)).toFixed(1)} kg</p>
         )}
+        {draft && draft.age >= 18 && bmi(draft.targetWeightKg, draft.heightCm) < 18.5 && (
+          <p className="hint" role="note">この目標体重は、低体重の範囲（BMI 18.5 未満）です。{(18.5 * (draft.heightCm / 100) ** 2 + 0.05).toFixed(1)} kg 以上をおすすめします。</p>
+        )}
         <label>
           活動レベル
           <select value={activity} onChange={(e) => setActivity(e.target.value as Activity)}>

@@ -195,11 +195,15 @@ const foodTerms = [...new Set(foods.flatMap((f) => f.terms))].filter((t) => t.le
 // 正規化した文（カタカナはひらがな）に当てるので、単位も同じ形にする（「半パック」→「半ぱっく」）
 const RE_COUNT = new RegExp(`${NUM}${normalize(COUNTER)}|(?:${Object.keys(WAGO).join('|')})|半分|大盛|${normalize(HALF_COUNTER)}`, 'i')
 
+/** 「のりトースト」「青のり焼きそば」の「のり」は、上にのせるもの。ほぼ 0 kcal なので、消えても前の料理が消えたとはみなさない */
+const NORI = ['のり', '海苔']
+const frontTerms = foodTerms.filter((t) => !NORI.some((n) => t.endsWith(n)))
+
 /** 後ろの語だけで決めると、前の料理が消えてしまうか（別の食品・量・つなぎの言葉が残っている） */
 function losesFront(rest: string): boolean {
-  if (RE_COUNT.test(rest) || foods.some((f) => f.terms.includes(rest))) return true
+  if (RE_COUNT.test(rest) || (!NORI.includes(rest) && foods.some((f) => f.terms.includes(rest)))) return true
   if (rest.endsWith('の')) return false // 「チーズの」サンドイッチ は、サンドイッチの説明
-  return /[にやもをがはで]$/.test(rest) || foodTerms.some((t) => rest.includes(t))
+  return /[にやもをがはで]$/.test(rest) || frontTerms.some((t) => rest.includes(t))
 }
 
 /** 「ミニトマト」のように、後ろが食品の名前で終わるか */
@@ -218,6 +222,8 @@ function findFoods(key: string): Hit | null {
     const hit = exactFoods(key.slice(i))
     if (hit.length === 0) continue
     const front = key.slice(0, i)
+    // 「鮭の塩焼きのり」を焼きのり 10 kcal だけにしない。のりは、種類と分かるときだけ
+    if (NORI.some((n) => key.endsWith(n)) && !/^(?:韓国|味|味付け?|味つけ|青|生|刻み|きざみ)の?$/.test(front)) return null
     const rest = front.replace(/の$/, '')
     // 「ツナマヨおにぎり」：前の部分も名前やよみにあれば、その種類（「うどん天ぷらうどん」のような並べ書きは除く）
     const kinds = key.slice(i).includes(rest) ? [] : hit.filter((f) => baseName(f) !== rest && (f.terms.includes(rest) || normalize(f.name).includes(rest)))
@@ -301,13 +307,52 @@ function withSaidKcal(text: string, said: number, isHead: boolean, history: Hist
   const counted = amount !== null && !['g', 'ml', 'half', 'big'].includes(amount.counter ?? '')
   const kcal = Math.round(isHead && counted ? said * amount.n : said)
   const unsure = amount !== null && (isHead ? !(counted && amount.n === 1) : counted && amount.n !== 1)
-  // 大きすぎる値は、言い間違い・聞き間違いとみて入れてもらう
-  if (kcal > 10000) return { name, choices: [], match: 'unknown', unsureAmount: false }
+  // 大きすぎる値は、言い間違い・聞き間違いとみて入れてもらう。「合計」は料理ではない（その名前で記録したものは除く）
+  const isTotal = RE_TOTAL_NAME.test(base) && !history.has(normalize(base))
+  if (kcal > 10000 || isTotal) return { name, choices: [], match: 'unknown', unsureAmount: false }
   return { name, choices: [{ name, kcal, unsure }], match: 'exact', unsureAmount: unsure, saidKcal: true, knownName: exactFoods(normalize(base)).length > 0 || history.has(normalize(base)) }
 }
 
 /** カロリーだけの言葉（「200kcal」「約200キロカロリーくらいでした」） */
 const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$`, 'i')
+
+/**
+ * 「合計500kcal」「全部で500kcalくらいでした」（D-039）。後ろが「の」のとき（「合計500kcalの弁当」）は、料理の説明なので除く。
+ * 末尾の否定は、「くらい」などを読み残して「の」を見落とさないためのもの
+ */
+const TOTAL_WORD = '(?:合計|総計|トータル|全部|ぜんぶ|合わせて|あわせて)'
+const TOTAL_END = 'くらい|ぐらい|ほど|程度|です|でした|だった|だと思(?:う|います)'
+const RE_TOTAL = new RegExp(
+  `[(]?(?:${TOTAL_WORD}(?:カロリー)?(?:で|は|が)?[\\s、,:]*)+(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}(?:くらい|ぐらい|ほど|程度)?(?:です|でした|だった|だと思(?:う|います))?[)]?(?!の|${TOTAL_END})`,
+  'gi',
+)
+/** 上で読めなかった形（「合計たぶん500kcal」）でも、「合計」を料理の名前にしない */
+const RE_TOTAL_NAME = /合計|総計|(?:トータル|全部|ぜんぶ|合わせて|あわせて)[ではがの]*$/
+/** 合計の印（入力には出てこない文字で囲む） */
+const RE_TOTAL_MARK = /^\u0001([\d.]+)\u0001$/
+
+/** 合計の言葉を、前後の料理から切り離して印にする。すぐ前後のつなぎの言葉（「の合計」「合計900kcalと」）は、食品の名前の一部でなければ除く */
+function markTotals(text: string, history: History): string {
+  const names = [...allTerms, ...history.keys()]
+  const parts = text.replace(/\u0001/g, '').split(RE_TOTAL) // [文, 数, 文, 数, …, 文]
+  return parts
+    .map((p, i) => {
+      if (i % 2) return `、\u0001${p}\u0001、`
+      let t = p
+      if (i < parts.length - 1) {
+        t = t.trimEnd()
+        const key = normalize(t)
+        if (/[でのがはをもと]$/.test(t) && !/(?:もの|いも|(?:^|[^い])もも)$/.test(t) && !names.some((n) => /[でのがはをもと]$/.test(n) && key.endsWith(n))) t = t.slice(0, -1)
+      }
+      if (i > 0) {
+        t = t.trimStart()
+        const key = normalize(t)
+        if (/^[とやにもで]/.test(t) && !names.some((n) => /^[とやにもで]/.test(n) && key.startsWith(n))) t = t.slice(1)
+      }
+      return t
+    })
+    .join('')
+}
 
 /**
  * 料理（done。区切りごと）のあとに、区切りをはさんでカロリーだけを言ったとき（D-037）。
@@ -509,8 +554,8 @@ export function foodChecker(meals: MealEntry[]): (text: string) => boolean {
   }
 }
 
-/** 文を料理ごとに分けて、カロリーの候補を付ける */
-export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
+/** 文を料理ごとに分けて、カロリーの候補を付ける。partOfDay＝1日分の文の、食事1つ分（「合計」がどこまでの合計か分からない） */
+export function parseSpoken(text: string, meals: MealEntry[], partOfDay = false): SpokenItem[] {
   const clean = text
     .slice(0, SPOKEN_MAX)
     .normalize('NFKC')
@@ -521,7 +566,7 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .replace(/[ \t]+(?=半分|大盛)/g, '')
     .replace(/[ \t]+と[ \t]+/g, 'と')
   const history = historyOf(meals)
-  const chunks = dropCups(clean, history).split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
+  const chunks = markTotals(dropCups(clean, history), history).split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
   const seen = new Map<string, number>()
   return chunks
     .map((c) => c.trim().replace(/\s+/g, ' '))
@@ -530,6 +575,13 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
       // 「おにぎり2個、200kcal」（D-037）：カロリーだけの言葉を黙って捨てない
       const said = RE_KCAL_ONLY.exec(c)
       if (said && done.length) return withLaterKcal(done, Number(said[1]), clean.includes('+'))
+      // 「パンと牛乳、合計500kcal」（D-039）：「合計」という料理にしない。料理が1品だけならその値、2品以上なら値は変えず全部に注意を出す
+      const sum = RE_TOTAL_MARK.exec(c)
+      if (sum) {
+        if (done.length) return withLaterKcal(done, Number(sum[1]), partOfDay || clean.includes('+'))
+        const name = `合計${sum[1]}kcal`
+        return [[{ raw: name, parsed: { name, choices: [], match: 'unknown' as const, unsureAmount: false } }]]
+      }
       const parts = segment(c, history)
       return parts.length ? [...done, parts] : done
     }, [])

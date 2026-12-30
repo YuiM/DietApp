@@ -1304,3 +1304,102 @@ test.describe('1日に使っているカロリーの見積もり（D-029）', ()
     expect(wide).toEqual([])
   })
 })
+
+test.describe('目標体重に届いたあと（D-041）', () => {
+  test.use({ viewport: { width: 375, height: 812 } })
+
+  /** 172cm・目標 68.0 kg の人が、5週間で 71 → 67.9 kg に減った記録を入れる */
+  async function reach(page: Page, over: Record<string, unknown> = {}, shift = 0) {
+    await page.clock.setFixedTime(new Date('2026-12-30T12:00:00+09:00'))
+    await blockExternal(page)
+    await register(page)
+    await page.evaluate(
+      ([over, shift]) => {
+        const day = (n: number) => new Date(Date.UTC(2026, 11, 30 - n)).toISOString().slice(0, 10)
+        const range = Array.from({ length: 36 }, (_, i) => i)
+        const profile = { sex: 'male', age: 45, heightCm: 172, targetWeightKg: 68, activity: 'moderate', weeklyLossKg: 0.5 }
+        localStorage.setItem('diet.profile', JSON.stringify({ ...profile, ...(over as object) }))
+        localStorage.setItem('diet.weights', JSON.stringify(range.map((n) => ({ id: `w${n}`, date: day(n), weightKg: Math.round((67.9 + n * 0.09 + (shift as number)) * 10) / 10 }))))
+        localStorage.setItem(
+          'diet.meals',
+          JSON.stringify(range.slice(1).flatMap((n) => [
+            { id: `l${n}`, date: day(n), type: 'lunch', name: 'テスト定食', kcal: 800 },
+            { id: `d${n}`, date: day(n), type: 'dinner', name: 'テスト夕食', kcal: 1000 },
+          ])),
+        )
+      },
+      [over, shift] as const,
+    )
+    await page.reload()
+    return page.getByTestId('goal-offer')
+  }
+  const targetStat = (page: Page) => page.locator('.stats').first()
+  const pace = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('diet.profile')!).weeklyLossKg)
+
+  test('届いたら、1タップで体重を保つ目標にできて、元に戻せる。二度押しでは戻らない', async ({ page }) => {
+    const offer = await reach(page)
+    await expect(offer.getByRole('heading')).toHaveText('目標の 68.0 kg に届きました')
+    await expect(offer).toContainText('はじめの記録から 3.2 kg 減りました')
+    await expect(targetStat(page)).toContainText('目標1,863')
+    await expect(offer.locator('.goal-kcal')).toContainText('2,378')
+    // 押すまでは変わらない。同じ画面のほかの案内と食い違わない
+    expect(await pace(page)).toBe(0.5)
+    await expect(page.locator('.next-step')).toContainText('体重を保つ目標に切り替えましょう')
+    await expect(page.locator('main')).not.toContainText('続けて大丈夫')
+
+    await offer.getByRole('button', { name: '体重を保つ目標にする' }).dblclick()
+    await expect(offer).toHaveCount(0)
+    const done = page.getByTestId('goal-done')
+    await expect(done).toContainText('1日の目標は 2,378 kcal です')
+    await expect(targetStat(page)).toContainText('目標2,378')
+    expect(await pace(page)).toBe(0)
+    const weight = page.locator('section', { has: page.getByRole('heading', { name: '体重', exact: true }) })
+    await expect(weight).toContainText('目標との差-0.1 kg')
+    await expect(weight).toContainText('目標体重の近く（±2.0 kg）を保てています')
+
+    // 時計を止めているので、「元に戻す」が押せるようになるまで進める
+    await page.clock.runFor(1000)
+    await done.getByRole('button', { name: '元に戻す' }).click()
+    await expect(targetStat(page)).toContainText('目標1,863')
+    await expect(offer).toBeVisible()
+    expect(await pace(page)).toBe(0.5)
+  })
+
+  test('切り替えたあとは、開き直しても保つ目標のまま。設定にも「維持する」と出る', async ({ page }) => {
+    const offer = await reach(page)
+    await offer.getByRole('button', { name: '体重を保つ目標にする' }).click()
+    await page.reload()
+    await expect(targetStat(page)).toContainText('目標2,378')
+    await expect(offer).toHaveCount(0)
+    await tab(page, '設定').click()
+    await expect(page.getByLabel('減量ペース')).toHaveValue('0')
+  })
+
+  test('まだ届いていない人には出さない', async ({ page }) => {
+    const offer = await reach(page, {}, 1)
+    await expect(page.getByRole('heading', { name: 'この1週間の振り返り' })).toBeVisible()
+    await expect(offer).toHaveCount(0)
+  })
+
+  test('低体重の範囲に入った人には、目標に届いていなくても減らすのを止めるようすすめる', async ({ page }) => {
+    const offer = await reach(page, { targetWeightKg: 50 }, -13.5)
+    await expect(offer.getByRole('heading')).toContainText('低体重の範囲')
+    await expect(offer).toContainText('医師に相談')
+    await expect(offer.getByRole('button', { name: /もっと減らす/ })).toHaveCount(0)
+    await expect(page.locator('main')).not.toContainText('ごろ目標達成')
+    await tab(page, '設定').click()
+    await expect(page.getByRole('note')).toContainText('54.8 kg 以上をおすすめします')
+  })
+
+  test('文字が200%でも横にはみ出さない', async ({ page }) => {
+    const offer = await reach(page)
+    await expect(offer).toBeVisible()
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    const wide = await offer.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > 376).map((e) => e.className))
+    expect(wide).toEqual([])
+  })
+})
