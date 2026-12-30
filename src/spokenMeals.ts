@@ -155,7 +155,7 @@ function findMarks(text: string, meals: MealEntry[]): Mark[] | null {
       continue
     }
     // 料理が食品か記録と分かるか（「朝パン」「昼ラーメンと夜のカレー」）
-    const no = /^の(?!残|のこ|あま|余|おかず|り(?:弁|べ|巻|まき|たま|塩|しお|と|$))./.test(rest) ? 1 : 0 // 「朝のり弁当」は のり弁当
+    const no = /^の(?!残|のこ|あま|余|おかず|り(?:弁|べ|巻|まき|たま|塩|しお|[ともを\s、。,!?;:・/&+\d]|$))./.test(rest) ? 1 : 0 // 「朝のり弁当」は のり弁当
     const piece = rest.slice(no).split(new RegExp(`[${DELIM}]`))[0]
     const isFood = () => [piece, ...[...piece.matchAll(/[とやにで]/g)].map((c) => piece.slice(0, c.index))].some(known)
     if (atStart && no) {
@@ -219,7 +219,7 @@ export function parseSpokenDay(input: string, meals: MealEntry[]): SpokenDay {
   const askRice = new Set(marks.filter((m) => m.maybeRice).map((m) => m.meal))
   const sections = [...bodies].map(([meal, list]) => {
     const body = list.join('、')
-    const items = meal && list.every((b) => b === LABEL[meal]) ? [] : parseSpoken(body, meals)
+    const items = meal && list.every((b) => b === LABEL[meal]) ? [] : parseSpoken(body, meals, bodies.size > 1)
     const rice = meal && askRice.has(meal) ? items.find((i) => RE_RICE.test(i.name)) : undefined
     if (rice) {
       rice.choices = rice.choices.map((c) => ({ ...c, unsure: true }))

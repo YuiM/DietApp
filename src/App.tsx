@@ -176,6 +176,7 @@ export default function App() {
         activity={activity}
         useActiveEnergy={useActiveEnergy}
         onAdjustTarget={adjustTarget}
+        onSetPace={(kg) => setProfile((p) => p && { ...p, weeklyLossKg: kg })}
         setMeals={setMeals}
         presets={presets}
         setExercises={setExercises}

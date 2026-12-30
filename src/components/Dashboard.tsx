@@ -7,6 +7,8 @@ import { forecast } from '../trend'
 import { canRest, daysBetween, normalizeRestDays, streakBadge, streakStatus, weeklyReview, type StreakStatus } from '../review'
 import WeeklyReview from './WeeklyReview'
 import { estimateExpenditure } from '../expenditure'
+import { goalOffer, isKeeping, keepText } from '../goal'
+import GoalCard from './GoalCard'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
 import QuickLog from './QuickLog'
@@ -25,13 +27,14 @@ interface Props {
   quickPrefs: QuickPrefs
   setQuickPrefs: (fn: (prev: QuickPrefs) => QuickPrefs) => void
   setExercises: (fn: (prev: ExerciseEntry[]) => ExerciseEntry[]) => void
-  onNavigate: (tab: 'weight' | 'meal' | 'exercise', opts?: { date?: string }) => void
+  onNavigate: (tab: 'weight' | 'meal' | 'exercise' | 'settings', opts?: { date?: string }) => void
   onAdjustTarget: (a: TargetAdjust | undefined) => void
+  onSetPace: (weeklyLossKg: number) => void
   restDays: string[]
   setRestDays: (fn: (prev: string[]) => string[]) => void
 }
 
-export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs, restDays, setRestDays, onAdjustTarget }: Props) {
+export default function Dashboard({ profile, weights, currentWeight, meals, exercises, activity, useActiveEnergy, setMeals, presets, setExercises, onNavigate, quickPrefs, setQuickPrefs, restDays, setRestDays, onAdjustTarget, onSetPace }: Props) {
   const d = today()
   const eaten = meals.filter((m) => m.date === d).reduce((s, m) => s + m.kcal, 0)
   const manualBurned = exercises.filter((e) => e.date === d).reduce((s, e) => s + e.kcal, 0)
@@ -85,10 +88,21 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
   const recent = weights.slice(-30)
   const latestFat = [...weights].reverse().find((w) => w.bodyFatPct != null)?.bodyFatPct ?? null
   const fc = forecast(weights, profile.targetWeightKg)
-  const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target, restDays })
+  const offer = goalOffer(profile, weights, d)
+  const review = weeklyReview({ weights, meals, exercises, activity, useActiveEnergy, target, restDays, switchToKeep: offer !== null })
+  const keepWeight = profile.weeklyLossKg === 0
 
   return (
     <>
+      <GoalCard
+        offer={offer}
+        targetWeightKg={profile.targetWeightKg}
+        lostKg={lost}
+        pace={profile.weeklyLossKg}
+        target={target}
+        onSetPace={onSetPace}
+        onOpenSettings={() => onNavigate('settings')}
+      />
       <section className="card">
         <h2>今日のカロリー</h2>
         <div className="big-number">
@@ -123,6 +137,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
                 date: d,
                 weightKg: currentWeight,
                 toGoKg: toGo,
+                keeping: isKeeping(profile, currentWeight),
                 target,
                 eaten,
                 burned,
@@ -141,12 +156,12 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
         <div className="stats">
           <div><span className="label">現在</span>{currentWeight.toFixed(1)} kg</div>
           <div>
-            <span className="label">目標まで</span>
-            {toGo > 0 ? `${toGo.toFixed(1)} kg` : '達成 🎉'}
+            <span className="label">{keepWeight ? '目標との差' : '目標まで'}</span>
+            {keepWeight ? `${signed(toGo)} kg` : toGo > 0 ? `${toGo.toFixed(1)} kg` : '達成 🎉'}
           </div>
           <div>
             <span className="label">開始から</span>
-            {Math.abs(lost) < 0.05 ? '±0.0' : `${lost > 0 ? '-' : '+'}${Math.abs(lost).toFixed(1)}`} kg
+            {signed(-lost)} kg
           </div>
         </div>
         <div className="stats">
@@ -163,17 +178,22 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <div className="forecast">
             <div>
               トレンド <strong>{fc.trend.toFixed(1)} kg</strong>
-              <span className={fc.weeklyChange < 0 ? 'down' : fc.weeklyChange > 0 ? 'up' : 'muted'}>
+              <span className={keepWeight ? 'muted' : fc.weeklyChange < 0 ? 'down' : fc.weeklyChange > 0 ? 'up' : 'muted'}>
                 {' '}（週 {fc.weeklyChange > 0 ? '+' : ''}{fc.weeklyChange.toFixed(2)} kg）
               </span>
             </div>
-            <div className="muted">
-              {fc.reached
-                ? '🎉 トレンドでも目標を達成しています'
-                : fc.goalDate
-                  ? `📅 このペースなら ${fc.goalDate.replace(/-/g, '/')} ごろ目標達成`
-                  : '最近のペースでは体重が減っていません。食事と運動を見直してみましょう'}
-            </div>
+            {/* 体重を保つ目標をすすめている間は、「減っていません」や達成の予定日を出さない（D-041） */}
+            {!(offer && (offer.kind === 'thin' || !fc.reached)) && (
+              <div className="muted">
+                {keepWeight
+                  ? keepText(profile, fc.trend, currentWeight)
+                  : fc.reached
+                    ? '🎉 トレンドでも目標を達成しています'
+                    : fc.goalDate
+                      ? `📅 このペースなら ${fc.goalDate.replace(/-/g, '/')} ごろ目標達成`
+                      : '最近のペースでは体重が減っていません。食事と運動を見直してみましょう'}
+              </div>
+            )}
           </div>
         )}
         <button className="full" onClick={() => onNavigate('weight')}>⚖️ 体重を記録</button>
@@ -186,7 +206,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           target,
           base: targetCalories({ ...profile, targetAdjust: undefined }, currentWeight),
           adjust: profile.targetAdjust,
-          keepWeight: profile.weeklyLossKg === 0,
+          keepWeight,
           onAdjust: onAdjustTarget,
         }}
       >
@@ -195,6 +215,9 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
     </>
   )
 }
+
+/** 「+0.4」「-1.2」「±0.0」の形に */
+const signed = (n: number) => (Math.abs(n) < 0.05 ? '±0.0' : `${n > 0 ? '+' : '-'}${Math.abs(n).toFixed(1)}`)
 
 /** 月/日（12/17）の形に */
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`

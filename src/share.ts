@@ -7,6 +7,8 @@ export interface TodaySummary {
   date: string
   weightKg: number
   toGoKg: number
+  /** 体重を保つ設定で、目標体重の近くにいる（D-041） */
+  keeping?: boolean
   target: number
   eaten: number
   burned: number
@@ -32,7 +34,7 @@ export function todayText(s: TodaySummary, includeWeight: boolean): string {
   const remaining = s.target + s.burned - s.eaten
   const lines = [
     `📊 ${md(s.date)} のダイエット記録`,
-    includeWeight && `⚖️ 体重 ${s.weightKg.toFixed(1)} kg（${s.toGoKg > 0 ? `目標まで ${s.toGoKg.toFixed(1)} kg` : '目標達成 🎉'}）`,
+    includeWeight && `⚖️ 体重 ${s.weightKg.toFixed(1)} kg（${s.keeping ? '目標体重をキープ中' : s.toGoKg > 0 ? `目標まで ${s.toGoKg.toFixed(1)} kg` : '目標達成 🎉'}）`,
     `🍚 摂取 ${kcal(s.eaten)} / 目標 ${kcal(s.target)}`,
     s.burned > 0 && `🏃 運動・活動 +${kcal(s.burned)}`,
     remaining >= 0 ? `✅ 残り ${kcal(remaining)}` : `⚠️ ${kcal(-remaining)} オーバー`,

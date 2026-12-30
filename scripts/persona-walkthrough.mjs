@@ -159,7 +159,24 @@ await run('P2 中級者', async (t) => {
   await tap(fix)
   const goal = (await page.locator('.stats').first().innerText()).replace(/\s+/g, '')
   if (!to || !goal.includes(`目標${to}`)) throw new Error(`目標が直らない: ${fixText} / ${goal}`)
-  return `「${fixText}」${t.taps()}タップ、使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  const fixTaps = t.taps()
+  // 目標体重に届いたら、1タップで体重を保つ目標にできるか（D-041）
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('diet.profile'))
+    localStorage.setItem('diet.profile', JSON.stringify({ ...p, targetWeightKg: 60, weeklyLossKg: 0.5 }))
+    const w = JSON.parse(localStorage.getItem('diet.weights'))
+    localStorage.setItem('diet.weights', JSON.stringify(w.map((x, i) => ({ ...x, weightKg: 60 + i * 0.1 - 0.2 }))))
+  })
+  await page.reload()
+  const offer = page.getByTestId('goal-offer')
+  const [, keepTo] = (await offer.locator('.goal-kcal').innerText({ timeout: 3000 })).match(/→\D*([\d,]+)/) ?? []
+  t.reset()
+  await tap(offer.getByRole('button', { name: '体重を保つ目標にする' }))
+  await page.getByTestId('goal-done').waitFor({ timeout: 3000 })
+  const kept = (await page.locator('.stats').first().innerText()).replace(/\s+/g, '')
+  if (!keepTo || !kept.includes(`目標${keepTo}`)) throw new Error(`体重を保つ目標にならない: ${keepTo} / ${kept}`)
+  const keepTaps = t.taps()
+  return `目標体重に届いた人が ${keepTaps}タップで ${keepTo} kcal に、「${fixText}」${fixTaps}タップ、使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {

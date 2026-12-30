@@ -1,5 +1,6 @@
 import type { DailyActivity, ExerciseEntry, MealEntry, Profile, TargetAdjust, WeightEntry } from './types'
 import { ADJUST_MAX, ADJUST_MIN, bmi, bmr, idealWeight, intakeFloor, targetCalories, tdee } from './calc'
+import { goalOffer } from './goal'
 import { burnedOn, daysBetween } from './review'
 import { addDays, today } from './storage'
 
@@ -177,7 +178,9 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
   // 標準体重より軽い人には、目標を増やしていても伝える（食べる量が足りずに痩せているかもしれない）
   const thin = latest < idealWeight(profile.heightCm) && verdict !== 'less'
   const eatMore = underTarget && (fit !== 'high' || thin || tooFast || avgIntake < intakeFloor(profile))
-  const reassure = !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
+  // 体重を保つ目標への切り替えをすすめている人（D-041）には、「いまの目標のまま」とも「減らす」とも言わない
+  const offer = goalOffer(profile, input.weights, date)
+  const reassure = !offer && !underTarget && !tooFast && bmi(profile.targetWeightKg, profile.heightCm) >= 18.5
 
   const lead = new Set(input.meals.filter((m) => m.date < start && m.date >= addDays(start, -LEAD_DAYS)).map((m) => m.date))
 
@@ -193,7 +196,7 @@ export function estimateExpenditure(input: Input, date = today()): Expenditure |
     if (gap < 0) {
       // 目標より多く食べているなら、減らす前にいまの目標に近づけるのが先
       if (avgIntake > target + burned + 100) return null
-      if (tooFast || latest <= profile.targetWeightKg || latest < idealWeight(profile.heightCm)) return null
+      if (offer || tooFast || latest <= profile.targetWeightKg || latest < idealWeight(profile.heightCm)) return null
       if (bmi(profile.targetWeightKg, profile.heightCm) < 18.5) return null
       // ヘルスケアの活動量は、活動レベルと二重に数えていて「少なめ」に出やすい（D-029 の残り）
       if (input.useActiveEnergy) return null
