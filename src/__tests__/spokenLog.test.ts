@@ -55,6 +55,28 @@ describe('ことばでまとめて記録（D-023）', () => {
     expect(read('謎料理と焼き鮭')).toEqual([['謎料理', null, 'unknown'], ['焼き鮭', 160, 'exact']])
   })
 
+  it('「のり」はのり弁当ではなく焼きのり、「中華そば」はラーメン、「ナン」はチキン南蛮ではない（D-036）', () => {
+    expect(read('ご飯とみそ汁とのり')).toEqual([['ご飯', 234, 'exact'], ['みそ汁', 40, 'exact'], ['のり', 10, 'exact']])
+    expect(read('のり2枚')[0][1]).toBe(20)
+    expect(read('のり弁当')[0][1]).toBe(700)
+    expect(read('のり塩ポテチ')[0][1]).toBe(330)
+    expect(read('中華そば')[0][1]).toBe(480)
+    expect(read('ナン')[0][1]).toBe(260)
+    expect(read('チキン南蛮')[0][1]).toBe(650)
+  })
+
+  it('「合計500kcal」を料理にしない。1品ならその値、2品以上なら値を変えずに確かめてもらう（D-039）', () => {
+    const flags = (t: string, day = false) => parseSpoken(t, [], day).map((i) => [i.name, i.choices[0]?.kcal ?? null, i.unsureAmount])
+    const both = [['パン', 150, true], ['牛乳', 130, true]]
+    for (const t of ['パンと牛乳、合計500kcal', 'パンと牛乳で合計500kcal', 'パン、牛乳、合わせて約500キロカロリーでした', 'パンと牛乳を食べて、全部で500kcalくらい'])
+      expect([t, flags(t)]).toEqual([t, both])
+    expect(flags('おにぎり2個、全部で200kcal')).toEqual([['おにぎり 2個', 200, true]])
+    // 1日分の文の「合計」は、その食事だけの合計とは限らない
+    expect(flags('ラーメン、合計1200kcal', true)).toEqual([['ラーメン', 480, true]])
+    // 先に合計だけを言ったときは、確かめるまで記録できない
+    expect(flags('合計500kcal、パン')).toEqual([['合計500kcal', null, false], ['パン', 150, false]])
+  })
+
   it('言ったカロリーはそのまま使う', () => {
     expect(read('コンビニ弁当650キロカロリーとお茶')).toEqual([['コンビニ弁当', 650, 'exact'], ['お茶', 0, 'exact']])
     expect(read('焼肉定食 1,200kcal')).toEqual([['焼肉定食', 1200, 'exact']])

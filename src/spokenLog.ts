@@ -309,6 +309,12 @@ function withSaidKcal(text: string, said: number, isHead: boolean, history: Hist
 /** カロリーだけの言葉（「200kcal」「約200キロカロリーくらいでした」） */
 const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$`, 'i')
 
+/** 「合計500kcal」「全部で500kcalくらいでした」（D-039） */
+const TOTAL = '(?:合計|総計|トータル|全部|ぜんぶ|合わせて|あわせて)(?:で|は)?[ \\t]*'
+const RE_TOTAL_ONLY = new RegExp(`^${TOTAL}(?=(?:約|およそ|だいたい)?\\d)`)
+/** 「パンと牛乳合計500kcal」の「合計」の前 */
+const RE_BEFORE_TOTAL = new RegExp(`(?:で|は)?(?=${TOTAL}(?:約|およそ|だいたい)?\\d+(?:\\.\\d+)?${KCAL}(?!の))`, 'gi')
+
 /**
  * 料理（done。区切りごと）のあとに、区切りをはさんでカロリーだけを言ったとき（D-037）。
  * 値を言っていない料理が、すぐ前の1品だけなら、その値にする。「パン、牛乳、500kcal」のように2品以上あれば合計かもしれず、
@@ -509,8 +515,8 @@ export function foodChecker(meals: MealEntry[]): (text: string) => boolean {
   }
 }
 
-/** 文を料理ごとに分けて、カロリーの候補を付ける */
-export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
+/** 文を料理ごとに分けて、カロリーの候補を付ける。partOfDay＝1日分の文の、食事1つ分（「合計」がどこまでの合計か分からない） */
+export function parseSpoken(text: string, meals: MealEntry[], partOfDay = false): SpokenItem[] {
   const clean = text
     .slice(0, SPOKEN_MAX)
     .normalize('NFKC')
@@ -521,7 +527,7 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
     .replace(/[ \t]+(?=半分|大盛)/g, '')
     .replace(/[ \t]+と[ \t]+/g, 'と')
   const history = historyOf(meals)
-  const chunks = dropCups(clean, history).split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
+  const chunks = dropCups(clean, history).replace(RE_BEFORE_TOTAL, '、').split(/[、。,!?;:+&\n]|\.(?!\d)|それから|そのあと|それに|および|(?:を|も|は)?(?:食べて|たべて|飲んで|のんで|食べました|たべました|飲みました|のみました|食べた|たべた|飲んだ|のんだ)(?:から|あとに?|後に?|、)?/)
   const seen = new Map<string, number>()
   return chunks
     .map((c) => c.trim().replace(/\s+/g, ' '))
@@ -530,6 +536,13 @@ export function parseSpoken(text: string, meals: MealEntry[]): SpokenItem[] {
       // 「おにぎり2個、200kcal」（D-037）：カロリーだけの言葉を黙って捨てない
       const said = RE_KCAL_ONLY.exec(c)
       if (said && done.length) return withLaterKcal(done, Number(said[1]), clean.includes('+'))
+      // 「パンと牛乳、合計500kcal」（D-039）：「合計」という料理にしない。料理が1品だけならその値、2品以上なら値は変えず全部に注意を出す
+      const total = c.replace(RE_TOTAL_ONLY, '')
+      const sum = total !== c ? RE_KCAL_ONLY.exec(total) : null
+      if (sum) {
+        if (done.length) return withLaterKcal(done, Number(sum[1]), partOfDay || clean.includes('+'))
+        return [[{ raw: c, parsed: { name: c, choices: [], match: 'unknown' as const, unsureAmount: false } }]]
+      }
       const parts = segment(c, history)
       return parts.length ? [...done, parts] : done
     }, [])

@@ -4,6 +4,15 @@ import type { Review } from '../review'
 
 const day: TodaySummary = { date: '2026-12-06', weightKg: 71.5, toGoKg: 6.5, target: 1500, eaten: 650, burned: 132, sleepMin: 410, steps: 8200, streak: 3 }
 
+describe('体重を保つ設定の共有（D-041）', () => {
+  it('目標の近くにいるときは「キープ中」、体重を載せないときは出さない', () => {
+    const s = { date: '2026-12-30', weightKg: 68.4, toGoKg: 0.4, keeping: true, target: 2378, eaten: 0, burned: 0, streak: 0 }
+    expect(todayText(s, true)).toContain('体重 68.4 kg（目標体重をキープ中）')
+    expect(todayText({ ...s, keeping: false }, true)).toContain('目標まで 0.4 kg')
+    expect(todayText(s, false)).not.toContain('キープ中')
+  })
+})
+
 describe('LINE 共有の文面', () => {
   it('体重は選んだときだけ含める', () => {
     expect(todayText(day, false)).not.toContain('71.5')
