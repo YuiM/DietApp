@@ -9,6 +9,8 @@ import WeeklyReview from './WeeklyReview'
 import { estimateExpenditure } from '../expenditure'
 import { goalOffer, isKeeping, keepText } from '../goal'
 import GoalCard from './GoalCard'
+import { continuity } from '../continuity'
+import ContinuityCard from './ContinuityCard'
 import { formatMinutes } from '../storage'
 import ShareBox from './ShareBox'
 import QuickLog from './QuickLog'
@@ -52,6 +54,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
       setRestDays((prev) => (canRest(usedRest(prev), day) ? normalizeRestDays([...usedRest(prev), day]) : prev)),
     remove: (day: string) => setRestDays((prev) => prev.filter((r) => r !== day)),
   }
+  const cont = continuity({ weights, meals, exercises, restDays }, d)
   const quickLog = (next: Review['next'] = null, budget: { remaining: number; target: number } | null = null) => (
     // key：開いたまま日付が変わったら作り直す（前日の「記録済み」や「取り消す」を翌日に残さない）
     <QuickLog key={d} date={d} meals={meals} setMeals={setMeals} presets={presets} exercises={exercises} setExercises={setExercises} prefs={quickPrefs} setPrefs={setQuickPrefs} nextStep={next} budget={budget} />
@@ -73,6 +76,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
           <StreakLine status={streakNow} date={d} rest={rest} onFillYesterday={(day) => onNavigate('meal', { date: day })} />
           {quickLog(next)}
         </section>
+        {cont && <ContinuityCard data={cont} />}
       </>
     )
   }
@@ -212,6 +216,7 @@ export default function Dashboard({ profile, weights, currentWeight, meals, exer
       >
         <ShareBox build={(includeWeight) => weekText(review, includeWeight)} />
       </WeeklyReview>
+      {cont && <ContinuityCard data={cont} />}
     </>
   )
 }

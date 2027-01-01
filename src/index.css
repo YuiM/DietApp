@@ -203,6 +203,7 @@ button.link { border: none; background: none; color: var(--muted); text-decorati
 .review-list .label { color: var(--muted); }
 .review-list li > span:last-child { text-align: right; font-weight: 600; }
 .sub-metrics { display: block; }
+.date-year { display: block; font-size: 0.7rem; }
 
 /* 1日に使っているカロリー（D-029）：見積もりの幅（帯）と、設定からの計算（縦線） */
 .burn { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -310,3 +311,23 @@ button.burn-reset { min-height: 44px; padding: 0; text-align: left; font-size: 0
 .goal-done p { margin: 0; line-height: 1.6; }
 /* 読み上げだけに出す言葉 */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 続き具合（D-024）。記録した日が1本の帯でつながり、抜けた日で切れる */
+.continuity-lead { margin: 0 0 10px; line-height: 1.55; }
+.continuity-lead strong { white-space: nowrap; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.continuity-lead .muted { display: block; font-size: 0.85rem; }
+.ribbon { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ribbon th { padding: 0 0 4px; font-size: 0.7rem; font-weight: normal; color: var(--muted); }
+.ribbon td { padding: 3px 0; }
+.ribbon-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(1.5rem + 12px); font-size: min(0.75rem, 5.2vw); line-height: 1.15; color: var(--muted); border: 2px solid transparent; border-radius: 18px; }
+.ribbon-month { font-size: min(0.65rem, 2.7vw); letter-spacing: 0; }
+.ribbon-day.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.ribbon-day.rest { border: 2px dashed var(--accent); color: var(--text); }
+.ribbon-day.left { border-left-color: transparent; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ribbon-day.right { border-right-color: transparent; border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* 5.2vw：文字を大きくしても、2けたの日付が7等分のマスに収まる上限（約1.5倍で止まる） */
+/* となりのマスとの間に細いすき間が見えないよう、1px 重ねる */
+.ribbon td:not(:last-child) .ribbon-day.right { margin-right: -1px; }
+.ribbon-day.future, .ribbon-day.before { opacity: 0.55; }
+.ribbon-day.today > span:not(.sr-only):not(.ribbon-month) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; font-weight: 700; color: var(--text); }
+.continuity .review-list { margin-top: 6px; }
+.continuity-weak { margin: 8px 0 0; font-size: 0.9rem; line-height: 1.55; }

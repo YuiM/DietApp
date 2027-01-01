@@ -124,7 +124,8 @@ await run('P2 中級者', async (t) => {
     localStorage.setItem('diet.meals', JSON.stringify([...next, { id: 'm-side', date: latest, type: 'dinner', name: '餃子', kcal: 400 }]))
   })
   await page.reload()
-  await card.getByRole('button', { name: '夕食' }).click()
+  // 20時台は「前回の夕食」などの候補も並ぶので、食事を選ぶ欄の中だけを見る（2027-01-01 に落ちた）
+  await card.getByRole('group', { name: '記録する食事' }).getByRole('button', { name: '夕食' }).click()
   const fit = (await card.locator('.quick-fit').innerText({ timeout: 3000 })).replace(/\s+/g, ' ')
   if (!/目安内なら 焼き魚定食/.test(fit)) throw new Error('目安内の候補が焼き魚定食にならない: ' + fit)
   await tap(card.getByRole('button', { name: /運動に.*ウォーキング/ }).first())
@@ -134,6 +135,10 @@ await run('P2 中級者', async (t) => {
   const streak = await review.locator('.streak-num').innerText()
   const weight = await page.locator('section', { has: page.getByRole('heading', { name: '体重' }) }).innerText()
   if (streak !== '7') throw new Error('連続記録が7にならない: ' + streak)
+  // 続き具合（D-024）：記録は今日までの7日と、1日空けて（7日前）その前の20日
+  const recorded = await page.evaluate(() => new Set(['weights', 'meals', 'exercises'].flatMap((k) => JSON.parse(localStorage.getItem('diet.' + k)).map((e) => e.date))).size)
+  const cont = (await page.getByTestId('continuity').innerText({ timeout: 3000 })).replace(/\s+/g, ' ')
+  if (!cont.includes(`のうち ${recorded}日 記録しました`) || !/いちばん長い連続 20日/.test(cont) || !/また始めた 1回/.test(cont)) throw new Error(`続き具合が記録（${recorded}日）と合わない: ` + cont)
   // 4週間の記録から、1日に使っているカロリーを見積もる（D-029 段階1）。値は、食べた量（体重が横ばい）を幅が含むかで見る
   await page.evaluate(() => {
     const ymd = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
@@ -176,7 +181,7 @@ await run('P2 中級者', async (t) => {
   const kept = (await page.locator('.stats').first().innerText()).replace(/\s+/g, '')
   if (!keepTo || !kept.includes(`目標${keepTo}`)) throw new Error(`体重を保つ目標にならない: ${keepTo} / ${kept}`)
   const keepTaps = t.taps()
-  return `目標体重に届いた人が ${keepTaps}タップで ${keepTo} kcal に、「${fixText}」${fixTaps}タップ、使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
+  return `目標体重に届いた人が ${keepTaps}タップで ${keepTo} kcal に、「${fixText}」${fixTaps}タップ、使っているカロリー「${burn}」、ホームから運動 ${exTaps}タップ、連続記録 ${streak}日（今日はまだ → 記録中 ○）・続き具合 ${recorded}日 ○、食事の目安「${allowance}」、目安内の候補「${fit}」、体重カードに予測${/予測|達成/.test(weight) ? 'あり' : 'なし'}・トレンド${/トレンド/.test(weight) ? 'あり' : 'なし'}`
 })
 
 await run('P3 ヘルスケア', async (t) => {

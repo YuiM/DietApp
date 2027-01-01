@@ -223,3 +223,30 @@ it('食事の中で「カレー、サラダ、800kcal」と言ったら、合計
   expect(said.map((i) => i.choices[0].kcal)).toEqual(plain)
   expect(said.map((i) => i.unsureAmount)).toEqual([true, true])
 })
+
+it('最初の食事が1品だけで、すぐ後ろに合計を言い、別の食事が続くときだけ、その合計を使う（D-043）', () => {
+  const read = (t: string) => parseSpokenDay(t, []).sections.map((s) => s.items.map((i) => [i.choices[0]?.kcal ?? null, i.unsureAmount]))
+  const curry = [parseSpokenDay('夜はカレー', []).sections[0].items[0].choices[0].kcal, false]
+  for (const t of ['昼はラーメン合計900kcal、夜はカレー', '昼はラーメンで合計約900キロカロリーくらいでした。夜はカレー', '昼はラーメン全部で900kcal、夜はカレー'])
+    expect(read(t), t).toEqual([[[900, true]], [curry]])
+  expect(read('昼はラーメン合計1,200kcal、夜はカレー')[0]).toEqual([[1200, true]])
+  expect(read('朝はパン合計500kcal、昼はラーメン')).toEqual([[[500, true]], [[480, false]]])
+
+  // ここから下は、どこまでの合計か分からない。値を変えずに注意だけ出す
+  const ramen = [480, true]
+  expect(read('朝はパン、昼はラーメン合計1200kcal')).toEqual([[[150, false]], [ramen]])
+  expect(read('昼はラーメンと餃子で合計900kcal、夜はカレー')[0]).toEqual([ramen, [300, true]])
+  // 1日の合計（確認役の指摘1）
+  for (const day of ['今日は合計', '今日の合計', '今日のトータル', '今日は全部で', '今日全部で', '1日で合計', '一日の合計', '本日合計', '合計'])
+    expect(read(`昼はラーメン、${day}1800kcal、夜はカレー`).flat().map((i) => i[0]), day).not.toContain(1800)
+  expect(read('昼はラーメン、今日は合計1800kcal、夜はカレー')).toEqual([[ramen], [curry]])
+  expect(read('朝はパン、今日は合計1800kcal、昼はラーメン、夜はカレー')).toEqual([[[150, true]], [[480, false]], [curry]])
+  // 前の食事を含むかもしれない（確認役の指摘2）
+  for (const t of ['朝はパン300kcal、昼はラーメン、合わせて900kcal、夜はカレー', '朝はパン300kcal、昼はラーメン合計900kcal、夜はカレー', '朝はパン合計300kcal、昼はラーメン合わせて900kcal、夜はカレー'])
+    expect(read(t).slice(1), t).toEqual([[ramen], [curry]])
+  // 同じ食事に値を言った料理がある（確認役の指摘3）
+  expect(read('昼はラーメン500kcal、餃子、合計900kcal、夜はカレー')[0]).toEqual([[500, true], [300, true]])
+  for (const n of ['3食', '三食', '3食で', '全食']) expect(read(`朝はパン${n}合計1800kcal、昼はラーメン、夜はカレー`).flat().map((i) => i[0]), n).not.toContain(1800)
+  // 後ろの食事と合わせた合計
+  expect(read('昼はラーメンで夜と合わせて1800kcal、夜はカレー')[0].map((i) => i[0])).not.toContain(1800)
+})
