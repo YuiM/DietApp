@@ -1456,8 +1456,9 @@ test.describe('続き具合（D-024）', () => {
   test('幅360px・文字200%でも、横にはみ出さず、日付がマスに収まる', async ({ page }) => {
     await open(page)
     await page.evaluate(() => {
+      // 数字の幅が広い書体で測る（CI の Linux で、手元では収まる日付がマスからはみ出した）
       const css = new CSSStyleSheet()
-      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important; font-family: Verdana, sans-serif !important }')
       document.adoptedStyleSheets = [css]
     })
     const bad = await page.getByTestId('continuity').evaluate((el) => [

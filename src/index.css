@@ -318,12 +318,13 @@ button.burn-reset { min-height: 44px; padding: 0; text-align: left; font-size: 0
 .ribbon { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ribbon th { padding: 0 0 4px; font-size: 0.7rem; font-weight: normal; color: var(--muted); }
 .ribbon td { padding: 3px 0; }
-.ribbon-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(1.5rem + 12px); font-size: 0.75rem; line-height: 1.15; color: var(--muted); border: 2px solid transparent; border-radius: 18px; }
+.ribbon-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(1.5rem + 12px); font-size: min(0.75rem, 5.2vw); line-height: 1.15; color: var(--muted); border: 2px solid transparent; border-radius: 18px; }
 .ribbon-month { font-size: min(0.65rem, 2.7vw); letter-spacing: 0; }
 .ribbon-day.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 600; }
 .ribbon-day.rest { border: 2px dashed var(--accent); color: var(--text); }
 .ribbon-day.left { border-left-color: transparent; border-left-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .ribbon-day.right { border-right-color: transparent; border-right-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* 5.2vw：文字を大きくしても、2けたの日付が7等分のマスに収まる上限（約1.5倍で止まる） */
 /* となりのマスとの間に細いすき間が見えないよう、1px 重ねる */
 .ribbon td:not(:last-child) .ribbon-day.right { margin-right: -1px; }
 .ribbon-day.future, .ribbon-day.before { opacity: 0.55; }
