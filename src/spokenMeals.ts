@@ -216,10 +216,16 @@ export function parseSpokenDay(input: string, meals: MealEntry[]): SpokenDay {
     if (body || next) put(m.meal, RE_KCAL_ONLY.test(body) ? LABEL[m.meal] + body.replace(/(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$/, '') : body || LABEL[m.meal])
   })
 
+  // 「昼はラーメン合計900kcal、夜は…」：後ろに別の食事が続き、前の食事も値を言っていれば（または最初の食事なら）、その合計は昼の分（D-043）。
+  // 最後の食事は1日の合計、「朝はパン、昼はラーメンで合計900kcal、夜は…」は朝と昼の合計かもしれないので、値には使わない
+  const order = [...bodies]
+  const ownTotal = (i: number) =>
+    i < order.length - 1 && order.slice(0, i + 1).every(([meal, list], j) => meal !== null && list.length === 1 && (j === i || /\d\s*(?:kcal|キロカロリー|カロリー)/i.test(list[0])))
+
   const askRice = new Set(marks.filter((m) => m.maybeRice).map((m) => m.meal))
-  const sections = [...bodies].map(([meal, list]) => {
+  const sections = order.map(([meal, list], i) => {
     const body = list.join('、')
-    const items = meal && list.every((b) => b === LABEL[meal]) ? [] : parseSpoken(body, meals, bodies.size > 1)
+    const items = meal && list.every((b) => b === LABEL[meal]) ? [] : parseSpoken(body, meals, bodies.size > 1 && !ownTotal(i))
     const rice = meal && askRice.has(meal) ? items.find((i) => RE_RICE.test(i.name)) : undefined
     if (rice) {
       rice.choices = rice.choices.map((c) => ({ ...c, unsure: true }))

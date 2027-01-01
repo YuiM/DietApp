@@ -1403,3 +1403,81 @@ test.describe('目標体重に届いたあと（D-041）', () => {
     expect(wide).toEqual([])
   })
 })
+
+test.describe('続き具合（D-024）', () => {
+  test.use({ viewport: { width: 360, height: 780 } })
+
+  /** 元日の昼。12/31 まで続けていて、12/28 はお休み、土曜（12/12・19・26）が抜けている人 */
+  async function open(page: Page) {
+    await page.clock.setFixedTime(new Date('2027-01-01T12:30:00+09:00'))
+    const external = await blockExternal(page)
+    await register(page)
+    await page.evaluate(() => {
+      const meals = []
+      for (let i = 1; i <= 40; i++) {
+        const d = new Date(Date.UTC(2027, 0, 1 - i)).toISOString().slice(0, 10)
+        if (!['2026-12-28', '2026-12-26', '2026-12-19', '2026-12-12'].includes(d)) meals.push({ id: `c${i}`, date: d, type: 'lunch', name: 'テスト定食', kcal: 700 })
+      }
+      localStorage.setItem('diet.meals', JSON.stringify(meals))
+      localStorage.setItem('diet.restDays', JSON.stringify(['2026-12-28']))
+    })
+    await page.reload()
+    await tab(page, 'ホーム').click()
+    return external
+  }
+
+  test('年をまたいで帯がつながり、今日記録すると数字も帯も伸びる。外へは送らない', async ({ page }) => {
+    const external = await open(page)
+    const card = page.getByTestId('continuity')
+    await expect(card.locator('.continuity-lead')).toContainText('この30日のうち 26日 記録しました')
+    await expect(card.getByRole('cell')).toHaveCount(35)
+    await expect(card.getByRole('cell', { name: '12月 1 日 記録あり' })).toBeVisible()
+    await expect(card.getByRole('cell', { name: '28 日 お休みの日' })).toBeVisible()
+    await expect(card.getByRole('cell', { name: '1月 1 日 今日 記録なし' })).toBeVisible()
+    await expect(card).toContainText('この4週間で、土曜日は3回抜けています')
+    await expect(card).toContainText('お休みの日でつながった1回')
+
+    await page.locator('.quick-log button').filter({ hasText: 'テスト定食' }).first().click()
+    await expect(card.getByRole('cell', { name: '1月 1 日 今日 記録あり' })).toBeVisible()
+    await expect(page.locator('.streak-line')).toContainText('5日連続で記録中・今日は記録済み')
+    expect(external).toEqual([])
+  })
+
+  test('始めたばかりの人には出さない', async ({ page }) => {
+    await blockExternal(page)
+    await register(page)
+    await page.getByPlaceholder('例: 65.4').fill('70')
+    await page.getByRole('button', { name: '記録する', exact: true }).click()
+    await tab(page, 'ホーム').click()
+    await expect(page.getByRole('heading', { name: 'この1週間の振り返り' })).toBeVisible()
+    await expect(page.getByTestId('continuity')).toHaveCount(0)
+  })
+
+  test('幅360px・文字200%でも、横にはみ出さず、日付がマスに収まる', async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      const css = new CSSStyleSheet()
+      css.replaceSync('html { font-size: 200% !important } * { letter-spacing: 0.25em !important }')
+      document.adoptedStyleSheets = [css]
+    })
+    const bad = await page.getByTestId('continuity').evaluate((el) => [
+      ...[...el.querySelectorAll('*:not(.sr-only)')].filter((e) => e.getBoundingClientRect().right > 361).map((e) => `画面の外 ${e.className}`),
+      ...[...el.querySelectorAll('.ribbon-day > span:not(.sr-only)')]
+        .filter((e) => e.getBoundingClientRect().width > e.closest('td')!.getBoundingClientRect().width + 1)
+        .map((e) => `マスの外 ${e.textContent}`),
+    ])
+    expect(bad).toEqual([])
+  })
+})
+
+test('体重の履歴は、年が変わる所に年を出す（去年と今年の同じ日を取り違えない）', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T12:30:00+09:00'))
+  await blockExternal(page)
+  await register(page)
+  await page.evaluate(() =>
+    localStorage.setItem('diet.weights', JSON.stringify(['2026-12-30', '2026-12-31', '2027-01-01'].map((date, i) => ({ id: `y${i}`, date, weightKg: 70 + i })))),
+  )
+  await page.reload()
+  await tab(page, '体重').click()
+  await expect(page.locator('.list .date')).toHaveText(['1/1', '2026年12/31', '12/30'])
+})

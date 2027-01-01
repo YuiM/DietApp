@@ -123,10 +123,13 @@ export default function WeightView({ weights, setWeights, targetWeight, heightCm
           <ul className="list">
             {list.map((w, i) => {
               const prev = list[i + 1]
+              // 年をまたいだ最初の行に年を添える（去年の 1/1 と今年の 1/1 を取り違えないように）
+              const year = w.date.slice(0, 4)
+              const newYear = year !== (list[i - 1]?.date ?? today()).slice(0, 4)
               const diff = prev ? w.weightKg - prev.weightKg : null
               return (
                 <li key={w.id}>
-                  <span className="date">{formatDate(w.date)}</span>
+                  <span className="date">{newYear && <span className="date-year">{Number(year)}年</span>}{formatDate(w.date)}</span>
                   <span className="grow">
                     <strong>{w.weightKg.toFixed(1)} kg</strong>
                     {w.source === 'health' && <span className="badge">ヘルスケア</span>}

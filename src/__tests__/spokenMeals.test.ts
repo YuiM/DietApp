@@ -223,3 +223,17 @@ it('食事の中で「カレー、サラダ、800kcal」と言ったら、合計
   expect(said.map((i) => i.choices[0].kcal)).toEqual(plain)
   expect(said.map((i) => i.unsureAmount)).toEqual([true, true])
 })
+
+it('食事ごとに言った合計は、後ろに別の食事が続き、どの食事の分か分かるときだけ使う（D-043）', () => {
+  const read = (t: string) => parseSpokenDay(t, []).sections.map((s) => s.items.map((i) => [i.choices[0]?.kcal ?? null, i.unsureAmount]))
+  const curry = parseSpokenDay('夜はカレー', []).sections[0].items[0].choices[0].kcal
+  expect(read('昼はラーメン合計900kcal、夜はカレー')).toEqual([[[900, true]], [[curry, false]]])
+  expect(read('朝はパン合計500kcal、昼はラーメン')).toEqual([[[500, true]], [[480, false]]])
+  expect(read('朝はパン合計300kcal、昼はラーメン合計900kcal、夜はカレー')).toEqual([[[300, true]], [[900, true]], [[curry, false]]])
+  // 最後の食事（1日の合計かもしれない）
+  expect(read('朝はパン、昼はラーメン合計1200kcal')).toEqual([[[150, false]], [[480, true]]])
+  // 朝と昼の合計かもしれない
+  expect(read('朝はパン、昼はラーメンで合計900kcal、夜はカレー')).toEqual([[[150, false]], [[480, true]], [[curry, false]]])
+  // 2品以上あれば、どちらの値か分からない
+  expect(read('昼はラーメンと餃子で合計900kcal、夜はカレー')[0]).toEqual([[480, true], [300, true]])
+})
