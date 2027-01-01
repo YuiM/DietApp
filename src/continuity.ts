@@ -35,8 +35,8 @@ export interface Continuity {
   returns: number
   /** お休みの日のおかげで連続がつながった回数 */
   bridged: number
-  /** この4週間で、ほかの曜日よりはっきり抜けている曜日（0＝日曜） */
-  weakDay: { weekday: number; missed: number } | null
+  /** この4週間で、ほかの曜日よりはっきり抜けている曜日（0＝日曜。同じ回数なら2つまで、土・日の順） */
+  weakDays: { weekdays: number[]; missed: number } | null
   /** 日曜はじまりの週ごとの帯（古い順） */
   weeks: DayCell[][]
 }
@@ -82,7 +82,7 @@ export function continuity(input: Input, today: string): Continuity | null {
   const of = Math.min(30, age)
 
   // 曜日ごとの抜け（お休みの日は抜けに数えない）。ほかの曜日の平均より2回以上多いときだけ（たまたまの偏りで言わないように）
-  let weakDay: Continuity['weakDay'] = null
+  let weakDays: Continuity['weakDays'] = null
   if (age >= 28) {
     const missed = [0, 0, 0, 0, 0, 0, 0]
     for (let i = 0; i < 28; i++) {
@@ -90,8 +90,10 @@ export function continuity(input: Input, today: string): Continuity | null {
       if (!days.has(d) && !rest.has(d)) missed[weekdayOf(d)]++
     }
     const most = Math.max(...missed)
-    const others = (missed.reduce((s, n) => s + n, 0) - most) / 6
-    if (most - others >= 2) weakDay = { weekday: missed.indexOf(most), missed: most }
+    // 月曜から並べる（土日に抜ける人に「土曜日と日曜日」と言えるように）
+    const weekdays = [1, 2, 3, 4, 5, 6, 0].filter((w) => missed[w] === most)
+    const others = (missed.reduce((s, n) => s + n, 0) - most * weekdays.length) / (7 - weekdays.length)
+    if (weekdays.length <= 2 && most - others >= 2) weakDays = { weekdays, missed: most }
   }
 
   const stateOf = (d: string): DayCell['state'] =>
@@ -119,7 +121,7 @@ export function continuity(input: Input, today: string): Continuity | null {
     longest,
     returns,
     bridged,
-    weakDay,
+    weakDays,
     weeks,
   }
 }

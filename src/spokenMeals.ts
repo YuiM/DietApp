@@ -1,5 +1,5 @@
 import type { MealEntry, MealType } from './types'
-import { SPOKEN_MAX, foodChecker, looseNames, parseSpoken, type SpokenItem } from './spokenLog'
+import { RE_TOTAL, SPOKEN_MAX, foodChecker, looseNames, parseSpoken, type SpokenItem } from './spokenLog'
 import { foods, normalize } from './foods'
 
 /**
@@ -216,11 +216,19 @@ export function parseSpokenDay(input: string, meals: MealEntry[]): SpokenDay {
     if (body || next) put(m.meal, RE_KCAL_ONLY.test(body) ? LABEL[m.meal] + body.replace(/(?:くらい|ぐらい|ほど)?(?:です|でした|だった)?$/, '') : body || LABEL[m.meal])
   })
 
-  // 「昼はラーメン合計900kcal、夜は…」：後ろに別の食事が続き、前の食事も値を言っていれば（または最初の食事なら）、その合計は昼の分（D-043）。
-  // 最後の食事は1日の合計、「朝はパン、昼はラーメンで合計900kcal、夜は…」は朝と昼の合計かもしれないので、値には使わない
+  // 「昼はラーメン合計900kcal、夜は…」：その合計を昼の分とみてよいか（D-043）。1日や2食分の合計を1品に入れないよう、
+  // 後ろに別の食事が続く最初の食事で、「食品1品＋すぐ後ろの合計」だけのときに限る。
+  // 「ラーメン、今日は合計…」「ラーメンで夜と合わせて…」「餃子500kcal、ラーメン、合計…」などは分からないので、値を変えない
   const order = [...bodies]
-  const ownTotal = (i: number) =>
-    i < order.length - 1 && order.slice(0, i + 1).every(([meal, list], j) => meal !== null && list.length === 1 && (j === i || /\d\s*(?:kcal|キロカロリー|カロリー)/i.test(list[0])))
+  const known = foodChecker(meals)
+  const isOwnTotal = (body: string) => {
+    const [dish, , after, ...more] = body.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').split(RE_TOTAL)
+    if (after === undefined || after.trim() !== '' || more.length > 0 || /(?:kcal|カロリー)/i.test(dish)) return false
+    const name = dish.trim()
+    if (/[\d一二三四五六七八九十全]食[でのがはを]?$/.test(name)) return false // 「パン3食合計…」は1日分のこと
+    return known(name) || known(name.replace(/[でのがはを]$/, ''))
+  }
+  const ownTotal = (i: number) => i === 0 && order.length > 1 && order[0][0] !== null && order[0][1].length === 1 && isOwnTotal(order[0][1][0])
 
   const askRice = new Set(marks.filter((m) => m.maybeRice).map((m) => m.meal))
   const sections = order.map(([meal, list], i) => {

@@ -50,12 +50,16 @@ describe('続き具合（D-024）', () => {
 
   it('はっきり抜けている曜日だけを言う。お休みの日は抜けに数えない', () => {
     // 2027-01-01 は金曜。6・13・20・27日前は土曜
-    expect(continuity(input(range('2027-01-01', 40, [6, 13, 20])), '2027-01-01')!.weakDay).toEqual({ weekday: 6, missed: 3 })
+    expect(continuity(input(range('2027-01-01', 40, [6, 13, 20])), '2027-01-01')!.weakDays).toEqual({ weekdays: [6], missed: 3 })
     const rest = [addDays('2027-01-01', -6), addDays('2027-01-01', -20)]
-    expect(continuity(input(range('2027-01-01', 40, [6, 13, 20]), rest), '2027-01-01')!.weakDay).toBeNull()
-    // ばらばらに抜けた人、2つの曜日が同じだけ抜けた人、始めて4週間たたない人には言わない
-    expect(continuity(input(range('2027-01-01', 40, [0, 2, 4, 6, 8, 10, 12, 13, 15, 17, 19])), '2027-01-01')!.weakDay).toBeNull()
-    expect(continuity(input(range('2027-01-01', 20, [6, 13])), '2027-01-01')!.weakDay).toBeNull()
+    expect(continuity(input(range('2027-01-01', 40, [6, 13, 20]), rest), '2027-01-01')!.weakDays).toBeNull()
+    // 土日だけ毎週抜ける人には、2つとも言う（確認役の指摘4）。3つ以上の曜日が並ぶときは言わない
+    const weekend = [5, 6, 12, 13, 19, 20, 26, 27]
+    expect(continuity(input(range('2027-01-01', 40, weekend)), '2027-01-01')!.weakDays).toEqual({ weekdays: [6, 0], missed: 4 })
+    expect(continuity(input(range('2027-01-01', 40, [...weekend, 4, 11, 18, 25])), '2027-01-01')!.weakDays).toBeNull()
+    // ばらばらに抜けた人、始めて4週間たたない人には言わない
+    expect(continuity(input(range('2027-01-01', 40, [0, 2, 4, 6, 8, 10, 12, 13, 15, 17, 19])), '2027-01-01')!.weakDays).toBeNull()
+    expect(continuity(input(range('2027-01-01', 20, [6, 13])), '2027-01-01')!.weakDays).toBeNull()
   })
 
   it('いまの連続は、どの記録のしかたでもホームの連続記録と同じで、最長を超えない', () => {

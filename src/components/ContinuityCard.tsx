@@ -7,7 +7,7 @@ const day = (iso: string) => Number(iso.slice(8, 10))
 
 /** 続き具合（D-024）。記録した日が1本の帯でつながる。数字は本人に見せるだけで、外へは送らない */
 export default function ContinuityCard({ data }: { data: Continuity }) {
-  const { recent, previous, current, longest, returns, bridged, weakDay, weeks } = data
+  const { recent, previous, current, longest, returns, bridged, weakDays, weeks } = data
   const cells = weeks.flat()
   const hasRest = cells.some((c) => c.state === 'rest')
 
@@ -70,9 +70,9 @@ export default function ContinuityCard({ data }: { data: Continuity }) {
           </li>
         )}
       </ul>
-      {weakDay && (
+      {weakDays && (
         <p className="continuity-weak">
-          この4週間で、{WEEKDAYS[weakDay.weekday]}曜日は{weakDay.missed}回抜けています。体重をはかるだけでも、その日は記録になります
+          この4週間で、{weakDays.weekdays.map((w) => `${WEEKDAYS[w]}曜日`).join('と')}は{weakDays.missed}回{weakDays.weekdays.length > 1 && 'ずつ'}抜けています。体重をはかるだけでも、その日は記録になります
         </p>
       )}
     </section>

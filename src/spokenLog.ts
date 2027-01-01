@@ -322,7 +322,7 @@ const RE_KCAL_ONLY = new RegExp(`^(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+
  */
 const TOTAL_WORD = '(?:合計|総計|トータル|全部|ぜんぶ|合わせて|あわせて)'
 const TOTAL_END = 'くらい|ぐらい|ほど|程度|です|でした|だった|だと思(?:う|います)'
-const RE_TOTAL = new RegExp(
+export const RE_TOTAL = new RegExp(
   `[(]?(?:${TOTAL_WORD}(?:カロリー)?(?:で|は|が)?[\\s、,:]*)+(?:約|およそ|だいたい)?(\\d+(?:\\.\\d+)?)${KCAL}(?:くらい|ぐらい|ほど|程度)?(?:です|でした|だった|だと思(?:う|います))?[)]?(?!の|${TOTAL_END})`,
   'gi',
 )
